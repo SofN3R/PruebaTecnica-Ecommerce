@@ -1,6 +1,6 @@
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, map, of, switchMap } from 'rxjs';
 import { ApiService } from './api.service';
@@ -24,15 +24,27 @@ import {
   VariantResponse,
 } from './api.models';
 
-type AppSection = 'shop' | 'users' | 'products' | 'inventory' | 'variants' | 'categories';
+type AppSection = 'shop' | 'profile' | 'my-orders' | 'users' | 'products' | 'inventory' | 'variants' | 'categories';
 type Notice = { kind: 'success' | 'error' | 'info'; text: string };
 
 @Component({
   selector: 'app-root',
-  imports: [ReactiveFormsModule, CurrencyPipe],
+  imports: [ReactiveFormsModule, CurrencyPipe, DatePipe],
   templateUrl: './app.html',
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
+  private readonly businessTimeZone = 'America/Bogota';
+  private promoClockTimer: number | null = null;
+
+  readonly shippingCost = 2000;
+
+  private readonly productImages: Record<string, string> = {
+    carro: '/carro_img.jpg',
+    cuaderno: '/cuaderno_img.jpg',
+    marcador: '/marcador_img.jpg',
+    pista: '/pista_img.jpg',
+  };
+
   readonly user = signal<LoginResponse | null>(null);
   readonly activeSection = signal<AppSection>('shop');
   readonly notice = signal<Notice | null>(null);
@@ -42,6 +54,17 @@ export class App implements OnInit {
   readonly storeVariants = signal<Record<number, VariantResponse[]>>({});
   readonly cart = signal<CartItem[]>([]);
   readonly orderConfirmation = signal<OrderResponse | null>(null);
+  readonly orders = signal<OrderResponse[]>([]);
+  readonly selectedOrder = signal<OrderResponse | null>(null);
+  readonly selectedOrderId = signal<number | null>(null);
+  readonly orderDetailsLoading = signal(false);
+  readonly frequentOrdersInLastThreeMonths = signal<number | null>(null);
+  readonly frequentStatusLoading = signal(false);
+  readonly promoClock = signal(Date.now());
+  readonly isPromotionActive = computed(() => this.isPromotionActiveAt(this.promoClock()));
+  readonly isFrequentCustomer = computed(() => (this.frequentOrdersInLastThreeMonths() ?? 0) >= 5);
+  readonly normalDiscountPercent = computed(() => (this.isPromotionActive() ? 10 : 0) + (this.isFrequentCustomer() ? 5 : 0));
+  readonly randomDiscountPercent = computed(() => (this.isPromotionActive() ? 50 : 0) + (this.isFrequentCustomer() ? 5 : 0));
   readonly categories = signal<CategoryResponse[]>([]);
   readonly users = signal<UserResponse[]>([]);
   readonly variants = signal<VariantResponse[]>([]);
@@ -55,6 +78,7 @@ export class App implements OnInit {
     (subtotal, item) => subtotal + item.unitPrice * item.quantity,
     0,
   ));
+  readonly cartTotalBeforeDiscount = computed(() => this.cartSubtotal() + this.shippingCost);
 
   readonly shopProducts = computed(() => {
     const term = this.searchTerm().trim().toLocaleLowerCase();
@@ -106,23 +130,22 @@ export class App implements OnInit {
     initialStock: new FormControl(0, { nonNullable: true, validators: [Validators.required, Validators.min(0)] }),
   });
 
-  readonly checkoutForm = new FormGroup({
-    shippingCost: new FormControl(0, {
-      nonNullable: true,
-      validators: [Validators.required, Validators.min(0)],
-    }),
-  });
-
   constructor(private readonly api: ApiService) {}
 
   ngOnInit(): void {
+    this.promoClockTimer = window.setInterval(() => this.promoClock.set(Date.now()), 60_000);
     this.api.currentUser().subscribe({
       next: (user) => {
         this.user.set(user);
         this.loadShopProducts();
+        this.loadFrequentCustomerStatus();
       },
       error: () => this.user.set(null),
     });
+  }
+
+  ngOnDestroy(): void {
+    if (this.promoClockTimer !== null) window.clearInterval(this.promoClockTimer);
   }
 
   login(): void {
@@ -138,6 +161,7 @@ export class App implements OnInit {
         this.loginForm.reset();
         this.loading.set(false);
         this.loadShopProducts();
+        this.loadFrequentCustomerStatus();
       },
       error: (error: unknown) => {
         this.loading.set(false);
@@ -160,11 +184,17 @@ export class App implements OnInit {
     this.storeVariants.set({});
     this.cart.set([]);
     this.orderConfirmation.set(null);
+    this.orders.set([]);
+    this.selectedOrder.set(null);
+    this.selectedOrderId.set(null);
+    this.frequentOrdersInLastThreeMonths.set(null);
+    this.frequentStatusLoading.set(false);
     this.notice.set(null);
   }
 
   goTo(section: AppSection): void {
-    if (section !== 'shop' && this.user()?.role !== 'EMPLOYEE') {
+    const employeeSections: AppSection[] = ['users', 'products', 'inventory', 'variants', 'categories'];
+    if (employeeSections.includes(section) && this.user()?.role !== 'EMPLOYEE') {
       this.activeSection.set('shop');
       return;
     }
@@ -173,6 +203,13 @@ export class App implements OnInit {
     switch (section) {
       case 'shop':
         this.loadShopProducts();
+        this.loadFrequentCustomerStatus();
+        break;
+      case 'profile':
+        break;
+      case 'my-orders':
+        this.loadMyOrders();
+        this.loadFrequentCustomerStatus();
         break;
       case 'users':
         this.loadUsers();
@@ -195,7 +232,7 @@ export class App implements OnInit {
 
   sectionTitle(): string {
     const titles: Record<AppSection, string> = {
-      shop: 'Tienda', users: 'Usuarios', products: 'Productos', inventory: 'Inventario',
+      shop: 'Tienda', profile: 'Mi perfil', 'my-orders': 'Mis pedidos', users: 'Usuarios', products: 'Productos', inventory: 'Inventario',
       variants: 'Variantes', categories: 'Categorías',
     };
     return titles[this.activeSection()];
@@ -203,6 +240,133 @@ export class App implements OnInit {
 
   setSearch(event: Event): void {
     this.searchTerm.set((event.target as HTMLInputElement).value);
+  }
+
+  productImage(product: ProductResponse): string | null {
+    const name = product.name.trim().toLocaleLowerCase('es-CO');
+    const prefix = Object.keys(this.productImages).find((key) => name.startsWith(key));
+    return prefix ? this.productImages[prefix] : null;
+  }
+
+  loadMyOrders(): void {
+    const user = this.user();
+    if (!user) return;
+    this.loading.set(true);
+    this.selectedOrder.set(null);
+    this.selectedOrderId.set(null);
+    this.api.orders(user.userId).subscribe({
+      next: (orders) => {
+        this.orders.set(orders);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.loading.set(false);
+        this.showError(error, 'No se pudieron cargar tus pedidos.');
+      },
+    });
+  }
+
+  loadFrequentCustomerStatus(): void {
+    const user = this.user();
+    if (!user || user.role !== 'CUSTOMER') {
+      this.frequentOrdersInLastThreeMonths.set(null);
+      this.frequentStatusLoading.set(false);
+      return;
+    }
+
+    this.frequentStatusLoading.set(true);
+    this.api.orders(user.userId, 'COMPLETED').subscribe({
+      next: (orders) => {
+        const now = this.businessCalendarNow();
+        const threeMonthsAgo = this.subtractCalendarMonths(now, 3);
+        const count = orders.filter((order) => {
+          const createdAt = this.parseBusinessDateTime(order.createDate);
+          return createdAt !== null && createdAt >= threeMonthsAgo && createdAt <= now;
+        }).length;
+        this.frequentOrdersInLastThreeMonths.set(count);
+        this.frequentStatusLoading.set(false);
+      },
+      error: () => {
+        this.frequentOrdersInLastThreeMonths.set(null);
+        this.frequentStatusLoading.set(false);
+      },
+    });
+  }
+
+  loadOrderDetails(orderId: number): void {
+    this.selectedOrderId.set(orderId);
+    this.selectedOrder.set(null);
+    this.orderDetailsLoading.set(true);
+    this.api.order(orderId).subscribe({
+      next: (order) => {
+        this.selectedOrder.set(order);
+        this.orderDetailsLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.orderDetailsLoading.set(false);
+        this.showError(error, 'No se pudieron cargar los detalles de este pedido.');
+      },
+    });
+  }
+
+  orderStatusLabel(status: string): string {
+    const labels: Record<string, string> = {
+      PENDING: 'Pendiente', COMPLETED: 'Completado', CANCELLED: 'Cancelado',
+    };
+    return labels[status] ?? status;
+  }
+
+  private isPromotionActiveAt(timestamp: number): boolean {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: this.businessTimeZone,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(timestamp));
+    const part = (type: string) => parts.find((value) => value.type === type)?.value;
+    const weekday = part('weekday');
+    const minuteOfDay = Number(part('hour')) * 60 + Number(part('minute'));
+    return (weekday === 'Wed' || weekday === 'Thu') && minuteOfDay >= 17 * 60 && minuteOfDay < 20 * 60;
+  }
+
+  private businessCalendarNow(): Date {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: this.businessTimeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date());
+    const part = (type: string) => Number(parts.find((value) => value.type === type)?.value);
+    return new Date(Date.UTC(
+      part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'),
+    ));
+  }
+
+  private parseBusinessDateTime(value: string): Date | null {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/.exec(value);
+    if (!match) return null;
+    const [, year, month, day, hour, minute, second, fractionalSecond = '0'] = match;
+    const milliseconds = Math.floor(Number(`0.${fractionalSecond}`) * 1000);
+    return new Date(Date.UTC(
+      Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second), milliseconds,
+    ));
+  }
+
+  private subtractCalendarMonths(date: Date, months: number): Date {
+    const targetDay = date.getUTCDate();
+    const result = new Date(date);
+    result.setUTCDate(1);
+    result.setUTCMonth(result.getUTCMonth() - months);
+    const lastDayOfTargetMonth = new Date(Date.UTC(
+      result.getUTCFullYear(), result.getUTCMonth() + 1, 0,
+    )).getUTCDate();
+    result.setUTCDate(Math.min(targetDay, lastDayOfTargetMonth));
+    return result;
   }
 
   loadShopProducts(): void {
@@ -284,26 +448,44 @@ export class App implements OnInit {
 
   createOrder(): void {
     const user = this.user();
-    this.checkoutForm.markAllAsTouched();
-    if (!user || this.cart().length === 0 || this.checkoutForm.invalid) return;
+    if (!user || this.cart().length === 0) return;
 
     const request: CreateOrderRequest = {
       userId: user.userId,
       randomOrder: false,
-      shippingCost: this.checkoutForm.controls.shippingCost.value,
+      shippingCost: this.shippingCost,
       items: this.cart().map((item) => ({ variantId: item.variantId, quantity: item.quantity })),
     };
+    this.submitOrder(request, 'No se pudo crear el pedido. Revisa las existencias e inténtalo de nuevo.');
+  }
+
+  createRandomOrder(): void {
+    const user = this.user();
+    if (!user) return;
+
+    const request: CreateOrderRequest = {
+      userId: user.userId,
+      randomOrder: true,
+      shippingCost: this.shippingCost,
+    };
+    this.submitOrder(
+      request,
+      'No se pudo crear el pedido aleatorio. Se necesitan cuatro variantes con stock disponible.',
+    );
+  }
+
+  private submitOrder(request: CreateOrderRequest, fallbackMessage: string): void {
     this.loading.set(true);
     this.notice.set(null);
     this.api.createOrder(request).subscribe({
       next: (order) => {
         this.loading.set(false);
-        this.cart.set([]);
+        if (!order.randomOrder) this.cart.set([]);
         this.orderConfirmation.set(order);
         this.setNotice('success', `Pedido ${order.orderNumber} creado correctamente.`);
         this.loadShopProducts();
       },
-      error: (error: unknown) => this.operationFailed(error, 'No se pudo crear el pedido. Revisa las existencias e inténtalo de nuevo.'),
+      error: (error: unknown) => this.operationFailed(error, fallbackMessage),
     });
   }
 

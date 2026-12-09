@@ -292,12 +292,12 @@ La respuesta no contiene el hash de contraseña. En Postman conserva la cookie d
 1. Definir la baja lógica/archivado del producto y completar las operaciones de inventario, incluida la consulta y actualización de existencias.
 2. Desarrollar la auditoría exigida por la prueba.
 3. Probar manualmente la matriz de permisos y revisar CSRF antes de exponer la aplicación.
-4. Ampliar el frontend Angular y conectarlo a órdenes y reportes; implementar ajuste de inventario cuando exista ese endpoint en el backend.
+4. Conectar los reportes al frontend e implementar ajuste de inventario cuando exista ese endpoint en el backend.
 5. Ampliar las pruebas de integración contra MySQL y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
 
 ### Ventana semanal de descuentos
 
-La ventana está configurada para los martes y jueves, entre las 18:00 y las 21:00, hora de Colombia (`America/Bogota`). El descuento se determina usando la fecha y hora local en que se crea la orden. Las 18:00 están incluidas y las 21:00 ya están fuera de la ventana. Los días, horas y zona están en `application.properties` (`app.discounts.days`, `app.discounts.start-time`, `app.discounts.end-time` y `app.discounts.zone`).
+La ventana está configurada para los miércoles y jueves, entre las 17:00 y las 20:00, hora de Colombia (`America/Bogota`). El descuento se determina usando la fecha y hora local en que se crea la orden. Las 17:00 están incluidas y las 20:00 ya están fuera de la ventana. Los días, horas y zona están en `application.properties` (`app.discounts.days`, `app.discounts.start-time`, `app.discounts.end-time` y `app.discounts.zone`).
 
 ## Integración continua
 
@@ -305,9 +305,9 @@ El workflow `.github/workflows/ci.yml` corre en cada push y en los pull requests
 
 ## Frontend Angular
 
-Se agregó una interfaz inicial en `frontend/`, creada con Angular 22 y TypeScript 6. Incluye inicio de sesión por correo o identificación, catálogo con imágenes reservadas, variantes agregables al pedido y creación de órdenes. La navegación de clientes muestra la tienda; los empleados tienen las secciones de usuarios, productos, inventario, variantes y categorías. El backend sigue aplicando los permisos de cada operación.
+Se agregó una interfaz inicial en `frontend/`, creada con Angular 22 y TypeScript 6. Incluye inicio de sesión por correo o identificación, catálogo con imágenes asociadas por prefijo del nombre, variantes agregables al pedido, creación de órdenes, consulta del perfil de sesión e historial con detalle de órdenes propias. La navegación de clientes muestra tienda, perfil e historial; los empleados también tienen las secciones de usuarios, productos, inventario, variantes y categorías. El backend sigue aplicando los permisos de cada operación.
 
-El inicio de sesión conserva la sesión HTTP (`JSESSIONID`). El proxy de desarrollo de Angular reenvía `/api` al backend `http://localhost:8080`, por lo que no hace falta configurar CORS para ejecutar ambos localmente. La orden envía al backend el usuario autenticado, variantes, cantidades y costo de envío; el backend valida stock y calcula descuentos y total final. El inventario permite consultar existencias por variante y definir stock inicial al crear producto o variante; todavía no se puede ajustar stock desde la interfaz porque el backend no expone esa operación.
+El inicio de sesión conserva la sesión HTTP (`JSESSIONID`). El proxy de desarrollo de Angular reenvía `/api` al backend `http://localhost:8080`, por lo que no hace falta configurar CORS para ejecutar ambos localmente. La tienda crea órdenes normales con las variantes elegidas y órdenes aleatorias de cuatro variantes distintas con stock. Muestra el horario promocional de miércoles y jueves, de 17:00 a antes de 20:00 hora de Colombia; el backend calcula el 10% para pedido normal, el 50% para aleatorio y el total final. El inventario permite consultar existencias por variante y definir stock inicial al crear producto o variante; todavía no se puede ajustar stock desde la interfaz porque el backend no expone esa operación.
 
 Abre dos terminales desde la raíz del repositorio. En PowerShell, selecciona Node 26 para la sesión actual (si ya es la versión activa, omite las dos primeras líneas):
 

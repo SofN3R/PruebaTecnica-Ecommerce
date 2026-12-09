@@ -148,7 +148,7 @@ export interface CreateOrderRequest {
   userId: number;
   randomOrder: boolean;
   shippingCost: number;
-  items: CreateOrderItemRequest[];
+  items?: CreateOrderItemRequest[];
 }
 
 export interface OrderItemResponse {
@@ -175,7 +175,18 @@ export interface OrderResponse {
   discountAmount: number;
   finalAmount: number;
   randomOrder: boolean;
+  discount: OrderDiscountResponse | null;
   items: OrderItemResponse[];
+}
+
+export interface OrderDiscountResponse {
+  id: number;
+  discountType: string;
+  discountPercentage: number;
+  discountAmount: number;
+  randomOrderDiscount: boolean;
+  additionalDiscount: boolean;
+  createdAt: string;
 }
 
 export interface CartItem {

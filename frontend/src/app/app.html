@@ -34,6 +34,8 @@
       <div class="side-label">MENÚ</div>
       <nav class="nav-list" aria-label="Navegación principal">
         <button class="nav-item" [class.selected]="activeSection() === 'shop'" (click)="goTo('shop')"><span>⌂</span>Tienda</button>
+        <button class="nav-item" [class.selected]="activeSection() === 'my-orders'" (click)="goTo('my-orders')"><span>▣</span>Mis pedidos</button>
+        <button class="nav-item" [class.selected]="activeSection() === 'profile'" (click)="goTo('profile')"><span>♙</span>Mi perfil</button>
         @if (user()!.role === 'EMPLOYEE') {
           <div class="side-label admin-label">ADMINISTRACIÓN</div>
           <button class="nav-item" [class.selected]="activeSection() === 'users'" (click)="goTo('users')"><span>♙</span>Usuarios</button>
@@ -62,6 +64,7 @@
             <div class="hero-text"><p class="eyebrow">DESCUBRE LA TIENDA</p><h1>Pequeños hallazgos,<br><span>grandes favoritos.</span></h1><p>Explora nuestro catálogo y encuentra lo que necesitas.</p></div>
             <div class="hero-decoration"><span class="hero-spark">✳</span><div class="hero-circle"></div><div class="hero-card">NUEVA<br><strong>COLECCIÓN</strong></div></div>
           </section>
+          <section class="promotion-banner"><span class="promotion-star">✦</span><div><strong>Promoción de la semana</strong><p>Miércoles y jueves, de 5:00 p. m. a antes de 8:00 p. m. (hora de Colombia): 10% de descuento en pedido normal y 50% en pedido aleatorio.</p></div><span class="promotion-hours">17:00–20:00 · COT</span></section>
           <section class="catalog-section">
             <div class="section-heading"><div><p class="eyebrow">CATÁLOGO</p><h2>Productos destacados</h2></div><label class="search-box"><span>⌕</span><input type="search" placeholder="Buscar productos…" (input)="setSearch($event)"></label></div>
             @if (loading()) { <div class="loading-line">Cargando productos…</div> }
@@ -69,7 +72,14 @@
             <div class="product-grid">
               @for (product of shopProducts(); track product.id) {
                 <article class="product-card">
-                  <div class="product-image"><span class="image-note">ESPACIO PARA IMAGEN</span><span class="product-tag">{{ product.categoryName }}</span><span class="image-symbol">✳</span></div>
+                  <div class="product-image">
+                    @if (productImage(product); as imageSrc) {
+                      <img class="product-photo" [src]="imageSrc" [alt]="'Imagen de ' + product.name" loading="lazy">
+                    } @else {
+                      <span class="image-note">ESPACIO PARA IMAGEN</span><span class="image-symbol">✳</span>
+                    }
+                    <span class="product-tag">{{ product.categoryName }}</span>
+                  </div>
                   <div class="product-info">
                     <div class="product-meta"><span>{{ product.brand || 'Colección' }}</span><span [class.out-of-stock]="product.availableStock < 1">{{ product.availableStock > 0 ? 'Disponible' : 'Agotado' }}</span></div>
                     <h3>{{ product.name }}</h3><p>{{ product.description || 'Un producto para acompañarte todos los días.' }}</p>
@@ -86,16 +96,76 @@
             <section class="cart-panel">
               <div class="cart-heading"><div><p class="eyebrow">RESUMEN</p><h2>Tu pedido <span class="count-pill">{{ cart().length }}</span></h2></div><button class="text-button" type="button" (click)="cart.set([]); orderConfirmation.set(null)" [disabled]="cart().length === 0">Vaciar</button></div>
               @if (orderConfirmation(); as order) {
-                <div class="order-receipt"><span class="receipt-check">✓</span><div><strong>Pedido {{ order.orderNumber }} creado</strong><small>Total final: {{ order.finalAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</small></div></div>
+                <div class="order-receipt"><span class="receipt-check">✓</span><div><strong>{{ order.randomOrder ? 'Pedido aleatorio' : 'Pedido' }} {{ order.orderNumber }} creado</strong><small>Descuento aplicado: {{ order.discountPercentage }}% · Total final: {{ order.finalAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</small>@if (order.randomOrder) { <small>Variantes elegidas: @for (item of order.items; track item.id) { {{ item.productName }} ×{{ item.quantity }}{{ !$last ? ', ' : '' }} }</small> }</div></div>
               }
-              @if (cart().length === 0) { <div class="cart-empty">Agrega una o más variantes para comenzar tu pedido.</div> }
+              @if (cart().length === 0) { <div class="cart-empty">Agrega variantes para armar un pedido normal, o crea un pedido aleatorio.</div> }
               @else {
                 <div class="cart-items">@for (item of cart(); track item.variantId) {
                   <div class="cart-item"><div class="cart-item-name"><strong>{{ item.productName }}</strong><small>{{ item.variantLabel }} · {{ item.sku }}</small><small>{{ item.unitPrice | currency:'COP':'symbol-narrow':'1.0-0' }} c/u</small></div><div class="quantity-control"><button type="button" (click)="changeCartQuantity(item.variantId, -1)" aria-label="Disminuir cantidad">−</button><span>{{ item.quantity }}</span><button type="button" (click)="changeCartQuantity(item.variantId, 1)" aria-label="Aumentar cantidad">+</button></div><strong class="cart-line-total">{{ item.unitPrice * item.quantity | currency:'COP':'symbol-narrow':'1.0-0' }}</strong><button class="remove-item" type="button" (click)="removeFromCart(item.variantId)" aria-label="Quitar del pedido">×</button></div>
                 }</div>
-                <form class="checkout-summary" [formGroup]="checkoutForm" (ngSubmit)="createOrder()"><label>Costo de envío (COP)<input type="number" min="0" step="100" formControlName="shippingCost"></label><div class="summary-totals"><div><span>Subtotal</span><strong>{{ cartSubtotal() | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div><span>Envío</span><strong>{{ checkoutForm.controls.shippingCost.value | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div></div><button class="button primary" type="submit" [disabled]="loading() || cart().length === 0">{{ loading() ? 'Creando pedido…' : 'Crear pedido' }}</button><small>Descuentos aplicables y total final se calculan en el backend.</small></form>
               }
+              <div class="checkout-summary">
+                @if (user()?.role === 'CUSTOMER') {
+                  <section class="customer-discount-preview">
+                    <div class="discount-preview-header"><strong>Descuentos para tu cuenta</strong><span class="promo-state" [class.active]="isPromotionActive()">{{ isPromotionActive() ? 'Promoción activa' : 'Fuera del horario promocional' }}</span></div>
+                    @if (frequentStatusLoading()) { <p class="discount-loading">Consultando tus pedidos completados…</p> }
+                    @else if (frequentOrdersInLastThreeMonths() === null) { <p class="discount-loading">No se pudo consultar tu elegibilidad de cliente frecuente.</p> }
+                    @else {
+                      <p class="frequent-status">{{ isFrequentCustomer() ? 'Cliente frecuente: aplica 5% adicional.' : 'Cliente frecuente: ' + frequentOrdersInLastThreeMonths() + ' de 5 pedidos completados en los últimos 3 meses.' }}</p>
+                      <div class="discount-rate-list"><div><span>Pedido normal</span><strong>{{ normalDiscountPercent() }}%</strong></div><div><span>Pedido aleatorio</span><strong>{{ randomDiscountPercent() }}%</strong></div></div>
+                    }
+                    <small>La promoción es miércoles y jueves, de 5:00 p. m. a antes de 8:00 p. m. COT. El 5% por cliente frecuente se suma al descuento promocional. El total definitivo se muestra al crear el pedido.</small>
+                  </section>
+                }
+                <div class="shipping-fixed"><span>Envío fijo</span><strong>{{ shippingCost | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div>
+                @if (cart().length > 0) { <div class="summary-totals"><div><span>Subtotal</span><strong>{{ cartSubtotal() | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div><span>Envío</span><strong>{{ shippingCost | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div class="summary-grand-total"><span>Total (productos + envío)</span><strong>{{ cartTotalBeforeDiscount() | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div></div> }
+                <div class="order-action-buttons"><button class="button primary" type="button" (click)="createOrder()" [disabled]="loading() || cart().length === 0">{{ loading() ? 'Creando pedido…' : 'Crear pedido normal' }}</button><button class="button secondary" type="button" (click)="createRandomOrder()" [disabled]="loading()">{{ loading() ? 'Creando pedido…' : 'Crear pedido aleatorio' }}</button></div>
+                <small>El pedido aleatorio incluye cuatro variantes distintas con stock, una unidad de cada una. El backend valida existencias y calcula descuentos y total final.</small>
+              </div>
             </section>
+          </section>
+        }
+
+        @if (activeSection() === 'profile') {
+          <section class="profile-page">
+            <div class="section-heading admin-heading"><div><p class="eyebrow">CUENTA</p><h1>Mi perfil</h1><p class="muted">Información de la cuenta con la que iniciaste sesión.</p></div></div>
+            <div class="panel profile-panel">
+              <div class="profile-identity"><div class="profile-avatar">{{ user()!.firstName.charAt(0) }}{{ user()!.lastName.charAt(0) }}</div><div><h2>{{ user()!.firstName }} {{ user()!.lastName }}</h2><span class="status-pill">{{ roleLabel(user()!.role) }}</span></div></div>
+              <div class="profile-fields">
+                <div class="profile-field"><small>Nombres</small><strong>{{ user()!.firstName }}</strong></div>
+                <div class="profile-field"><small>Apellidos</small><strong>{{ user()!.lastName }}</strong></div>
+                <div class="profile-field"><small>Correo electrónico</small><strong>{{ user()!.email }}</strong></div>
+                <div class="profile-field"><small>Número de identificación</small><strong>{{ user()!.numberIdentification }}</strong></div>
+                <div class="profile-field"><small>Identificador de usuario</small><strong>#{{ user()!.userId }}</strong></div>
+                <div class="profile-field"><small>Tipo de cuenta</small><strong>{{ roleLabel(user()!.role) }}</strong></div>
+              </div>
+              <p class="profile-note">Estos son los datos que actualmente expone el endpoint de sesión del backend.</p>
+            </div>
+          </section>
+        }
+
+        @if (activeSection() === 'my-orders') {
+          <section class="orders-page">
+            <div class="section-heading admin-heading"><div><p class="eyebrow">CUENTA</p><h1>Mis pedidos</h1><p class="muted">Consulta tus compras y abre cada pedido para ver sus detalles.</p></div><button class="button secondary" type="button" (click)="loadMyOrders()">↻ Actualizar</button></div>
+            @if (loading()) { <div class="panel loading-line">Cargando pedidos…</div> }
+            @else if (orders().length === 0) { <div class="panel empty-state"><div class="empty-icon">▣</div><h3>Aún no tienes pedidos</h3><p>Cuando crees un pedido, aparecerá aquí.</p><button class="button primary" type="button" (click)="goTo('shop')">Ir a la tienda</button></div> }
+            @else {
+              <div class="orders-layout">
+                <div class="panel order-list"><div class="panel-title"><h2>Historial</h2><span class="count-pill">{{ orders().length }}</span></div>
+                  @for (order of orders(); track order.id) {
+                    <button class="order-list-item" [class.selected]="selectedOrderId() === order.id" type="button" (click)="loadOrderDetails(order.id)"><span class="order-list-head"><strong>{{ order.orderNumber }}</strong><span class="status-pill" [class.inactive]="order.status === 'CANCELLED'">{{ orderStatusLabel(order.status) }}</span></span><span class="order-list-meta">{{ order.createDate | date:'dd/MM/yyyy HH:mm' }} · {{ order.randomOrder ? 'Aleatorio' : 'Normal' }}</span><span class="order-list-total">{{ order.finalAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</span></button>
+                  }
+                </div>
+                @if (orderDetailsLoading()) { <div class="panel loading-line">Cargando detalle del pedido…</div> }
+                @if (selectedOrder(); as order) {
+                  <div class="panel order-detail"><div class="order-detail-header"><div><p class="eyebrow">DETALLE DEL PEDIDO</p><h2>{{ order.orderNumber }}</h2></div><button class="text-button" type="button" (click)="selectedOrder.set(null); selectedOrderId.set(null)">Cerrar</button></div>
+                    <div class="order-detail-meta"><span><small>Fecha</small><strong>{{ order.createDate | date:'dd/MM/yyyy HH:mm' }}</strong></span><span><small>Estado</small><strong>{{ orderStatusLabel(order.status) }}</strong></span><span><small>Tipo</small><strong>{{ order.randomOrder ? 'Aleatorio' : 'Normal' }}</strong></span></div>
+                    <div class="table-wrap order-items-table"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Total</th></tr></thead><tbody>@for (item of order.items; track item.id) { <tr><td><strong>{{ item.productName }}</strong><small>{{ item.sku }}</small></td><td>{{ item.quantity }}</td><td>{{ item.unitPriceAtPurchase | currency:'COP':'symbol-narrow':'1.0-0' }}</td><td>{{ item.lineTotal | currency:'COP':'symbol-narrow':'1.0-0' }}</td></tr> }</tbody></table></div>
+                    <div class="order-totals"><div><span>Subtotal de productos</span><strong>{{ order.subtotal | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div><span>Envío</span><strong>{{ order.shippingCost | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div><span>Descuento ({{ order.discountPercentage }}%)</span><strong>−{{ order.discountAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div class="order-final-total"><span>Total pagado</span><strong>{{ order.finalAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div>@if (order.discount?.additionalDiscount) { <small>Incluye el descuento adicional por cliente frecuente.</small> }</div>
+                  </div>
+                }
+              </div>
+            }
           </section>
         }
 

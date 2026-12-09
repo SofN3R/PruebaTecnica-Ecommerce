@@ -54,6 +54,16 @@ export class ApiService {
     return this.http.post<OrderResponse>(`${this.baseUrl}/orders`, request);
   }
 
+  orders(userId: number, status?: string): Observable<OrderResponse[]> {
+    let params = new HttpParams().set('userId', userId);
+    if (status) params = params.set('status', status);
+    return this.http.get<OrderResponse[]>(`${this.baseUrl}/orders`, { params });
+  }
+
+  order(id: number): Observable<OrderResponse> {
+    return this.http.get<OrderResponse>(`${this.baseUrl}/orders/${id}`);
+  }
+
   createProduct(request: CreateProductRequest): Observable<ProductResponse> {
     return this.http.post<ProductResponse>(`${this.baseUrl}/products`, request);
   }
