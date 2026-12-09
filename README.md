@@ -14,7 +14,8 @@ Backend para la prueba técnica de desarrollo. El proyecto se está construyendo
 | Pedidos, ítems y descuentos | Modelo de datos definido; lógica y endpoints pendientes |
 | Usuarios, clientes, empleados y auditoría | Modelo de datos definido; lógica y endpoints pendientes |
 | Angular | Pendiente |
-| Docker, CI/CD y SonarQube | Considerados para etapas posteriores; aún no configurados |
+| CI | GitHub Actions configurado para compilar y ejecutar `clean verify` en push y pull request |
+| CD, Docker y SonarQube | Considerados para etapas posteriores; aún no configurados |
 | Pruebas automatizadas | 20 pruebas unitarias de servicios de producto, variante y categoría pasan; el test de contexto aún no se ha ejecutado |
 
 La compilación Maven del backend y de las fuentes de prueba terminó correctamente. Las suites unitarias indicadas arriba pasaron; esto no reemplaza pruebas de integración contra MySQL ni el test de contexto de Spring.
@@ -35,7 +36,7 @@ La implementación se está organizando en módulos. Por ahora el trabajo se con
 - Spring Security, actualmente con autenticación HTTP Basic y formulario de inicio de sesión para desarrollo.
 - MySQL.
 - Angular 22 y TypeScript 7 para el frontend, previstos para una etapa posterior.
-- Docker, CI/CD y análisis estático con SonarQube, contemplados pero todavía pendientes.
+- CI con GitHub Actions. CD, Docker y análisis estático con SonarQube quedan para etapas posteriores.
 
 ## Cómo comenzó el desarrollo
 
@@ -200,4 +201,8 @@ La API queda en `http://localhost:8080`. La base debe estar creada antes de inic
 4. Desarrollar auditoría y reportes exigidos por la prueba.
 5. Agregar la autenticación y autorización de usuarios de negocio.
 6. Construir el frontend Angular y conectarlo a la API.
-7. Añadir pruebas automatizadas; después, incorporar CI/CD, SonarQube y, si aporta al despliegue, Docker.
+7. Ampliar las pruebas de integración y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
+
+## Integración continua
+
+El workflow `.github/workflows/ci.yml` corre en cada push y en los pull requests dirigidos a `develop` o `main`. Inicia un contenedor MySQL 8, ejecuta `database/schema.sql`, configura Java 21 y corre `./mvnw clean verify`. Por ahora valida compilación y pruebas; no publica ni despliega la aplicación.
