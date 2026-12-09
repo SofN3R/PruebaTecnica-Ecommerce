@@ -1,6 +1,6 @@
 # Prueba técnica — Servicio de e-commerce
 
-Backend para la prueba técnica de desarrollo. El proyecto se está construyendo paso a paso con Spring Boot y MySQL; el frontend Angular y los módulos de pedidos, descuentos y reportes todavía están pendientes.
+Backend para la prueba técnica de desarrollo. El proyecto se está construyendo paso a paso con Spring Boot y MySQL; el frontend Angular y la auditoría todavía están pendientes.
 
 ## Estado actual
 
@@ -11,20 +11,22 @@ Backend para la prueba técnica de desarrollo. El proyecto se está construyendo
 | Productos | Endpoints CRUD implementados; el borrado está protegido si existen variantes |
 | Variantes e inventario inicial | CRUD de variantes implementado; SKU autogenerado e inventario ligado a cada variante |
 | Categorías | CRUD REST implementado; se puede cargar una categoría inicial desde la API |
-| Pedidos, ítems y descuentos | Modelo de datos definido; lógica y endpoints pendientes |
-| Usuarios, clientes, empleados y auditoría | Modelo de datos definido; lógica y endpoints pendientes |
+| Pedidos, ítems y descuentos | CRUD de órdenes implementado; ítems y descuento se gestionan dentro del pedido |
+| Usuarios, clientes y empleados | CRUD implementado; contraseñas BCrypt e inicio de sesión conectado a MySQL |
+| Reportes | Endpoints implementados para productos activos, productos más vendidos y clientes frecuentes |
+| Auditoría | Modelo de datos definido; lógica y endpoints pendientes |
 | Angular | Pendiente |
 | CI | GitHub Actions configurado para compilar y ejecutar `clean verify` en push y pull request |
 | CD, Docker y SonarQube | Considerados para etapas posteriores; aún no configurados |
-| Pruebas automatizadas | 20 pruebas unitarias de servicios de producto, variante y categoría pasan; el test de contexto aún no se ha ejecutado |
+| Pruebas automatizadas | 67 pruebas unitarias de catálogo, órdenes, usuarios, login, reportes y hash de contraseñas pasan; el test de contexto aún no se ha ejecutado |
 
-La compilación Maven del backend y de las fuentes de prueba terminó correctamente. Las suites unitarias indicadas arriba pasaron; esto no reemplaza pruebas de integración contra MySQL ni el test de contexto de Spring.
+La compilación Maven del backend y de las fuentes de prueba terminó correctamente. Las 67 pruebas unitarias indicadas arriba pasaron; esto no reemplaza pruebas de integración contra MySQL ni el test de contexto de Spring.
 
 ## Alcance de la prueba
 
-La prueba pide un servicio de e-commerce con backend Spring Boot y frontend con Node.js y TypeScript. El alcance identificado incluye gestión de productos, inventarios y órdenes, búsqueda de productos, consulta de productos activos, reportes de los cinco productos más vendidos y clientes frecuentes, y registro de auditoría.
+La prueba pide un servicio de e-commerce con backend Spring Boot y frontend con Node.js y TypeScript. El alcance identificado incluye gestión de productos, inventarios y órdenes, búsqueda de productos, consulta de productos activos, reportes de los cinco productos más vendidos y clientes frecuentes, y registro de auditoría. Los tres reportes ya están disponibles como endpoints REST.
 
-La implementación se está organizando en módulos. Por ahora el trabajo se concentra en el catálogo de productos, sus variantes y el inventario asociado. Las reglas de pedidos y descuentos están documentadas como decisiones de diseño, pero aún no están implementadas.
+La implementación se está organizando en módulos. Ya están implementados el catálogo, sus variantes, el inventario asociado, las categorías, los usuarios y la gestión transaccional de órdenes con sus descuentos.
 
 ## Tecnologías
 
@@ -33,7 +35,7 @@ La implementación se está organizando en módulos. Por ahora el trabajo se con
 - Spring Web MVC para la API REST.
 - Spring Data JPA para persistencia.
 - Bean Validation para validar las solicitudes.
-- Spring Security, actualmente con autenticación HTTP Basic y formulario de inicio de sesión para desarrollo.
+- Spring Security con autenticación HTTP Basic, formulario web y login REST contra las cuentas guardadas en MySQL.
 - MySQL.
 - Angular 22 y TypeScript 7 para el frontend, previstos para una etapa posterior.
 - CI con GitHub Actions. CD, Docker y análisis estático con SonarQube quedan para etapas posteriores.
@@ -57,6 +59,10 @@ controller/   Controladores REST; traducen HTTP a llamadas a servicios
 dto/
   product/    Solicitudes y respuestas del módulo de productos
   variant/    Solicitudes y respuestas del módulo de variantes
+  category/   Solicitudes y respuestas del módulo de categorías
+  order/      Solicitudes y respuestas del módulo de órdenes
+  user/       Solicitudes y respuestas del módulo de usuarios y perfiles
+  report/     Respuestas de los reportes
 model/        Entidades JPA y relaciones
 repository/   Acceso a datos mediante Spring Data JPA
 service/      Reglas de negocio y coordinación transaccional
@@ -83,16 +89,22 @@ El esquema actual contiene las tablas `category`, `product`, `variant`, `invento
 
 ### Pedidos y descuentos acordados
 
-Estas reglas se decidieron para resolver ambigüedades del enunciado; todavía falta implementarlas en el servicio:
+Estas reglas resuelven ambigüedades del enunciado y están implementadas en el servicio:
 
 - Un cliente frecuente es quien completó cinco o más órdenes en los últimos tres meses.
+- El perfil `customer` persiste `frequent_customer`. Se recalcula al crear una orden y al completar una; el backend verifica el conteo de órdenes completadas en los últimos tres meses para decidir el descuento.
 - El descuento del 10 % por ventana de tiempo y el del 50 % por pedido aleatorio no se acumulan entre sí.
 - El descuento adicional del 5 % por cliente frecuente puede sumarse al descuento aplicable del 10 % o del 50 %.
 - Los descuentos se calculan a nivel de orden, no por producto.
 - El envío se cobra una vez por orden.
 - `order_item` conserva la cantidad y el precio unitario al momento de la compra, para que los cambios posteriores de precio no alteren el historial.
-- La decisión actual es guardar en `order_discount` el descuento final de la orden (un registro por orden), incluyendo su porcentaje, monto y banderas que indiquen si aplicaron los beneficios de cliente frecuente o pedido aleatorio.
+- `order_discount` guarda un único registro por orden con el descuento calculado, el porcentaje, el monto y las banderas de cliente frecuente/pedido aleatorio. El cliente no envía ni modifica manualmente los descuentos.
 - Para los totales se definió: `subtotal` como suma de ítems, `total` como subtotal más envío y `final_amount` como total menos el descuento.
+- El 10 % y el 50 % solo se habilitan dentro de la ventana de tiempo configurada. El 50 % requiere además que se haya seleccionado pedido aleatorio; ambos porcentajes base son excluyentes. Si el cliente es frecuente, se agregan cinco puntos porcentuales al porcentaje que corresponda.
+- Al crear una orden se verifica y descuenta el stock de cada variante dentro de la misma transacción. Las filas de inventario se bloquean durante la operación para evitar vender existencias concurrentemente.
+- Una orden inicia como `PENDING`. Solo una orden pendiente puede editarse o cambiar a `COMPLETED`/`CANCELLED`. Cancelar devuelve las cantidades al inventario; una orden completada conserva su historial.
+- El usuario que realiza una orden debe tener rol `CUSTOMER`, un perfil de cliente y estado `ACTIVE`. Los perfiles `CUSTOMER` y `EMPLOYEE` se crean/actualizan junto con el usuario. `frequent_customer` se devuelve en el perfil del cliente, pero no se acepta como dato editable en el JSON.
+- El hash de contraseña nunca forma parte de la respuesta de API; se genera y valida con BCrypt. HTTP Basic, el formulario web y el login REST usan estas cuentas de negocio.
 
 ### Otras decisiones
 
@@ -106,7 +118,7 @@ Estas reglas se decidieron para resolver ambigüedades del enunciado; todavía f
 
 ## Endpoints implementados
 
-Todos los endpoints están bajo `/api` y requieren autenticación con la configuración actual de Spring Security.
+Todos los endpoints están bajo `/api`. El login es público; las demás rutas requieren autenticación y autorización según el rol.
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
@@ -125,6 +137,35 @@ Todos los endpoints están bajo `/api` y requieren autenticación con la configu
 | `GET` | `/api/products/{productId}/variants/{variantId}` | Obtiene una variante perteneciente a ese producto |
 | `PUT` | `/api/products/{productId}/variants/{variantId}` | Actualiza los atributos descriptivos de una variante; conserva SKU y stock |
 | `DELETE` | `/api/products/{productId}/variants/{variantId}` | Elimina variante e inventario; responde conflicto si existe en pedidos |
+| `GET` | `/api/users` | Lista usuarios y el perfil de cliente o empleado, sin incluir hashes de contraseña |
+| `GET` | `/api/users/{id}` | Obtiene un usuario y su perfil |
+| `POST` | `/api/users` | Crea usuario y su perfil `CUSTOMER` o `EMPLOYEE`; hashea la contraseña |
+| `PUT` | `/api/users/{id}` | Actualiza los datos y el perfil; cambia la contraseña solo si se envía una nueva |
+| `DELETE` | `/api/users/{id}` | Elimina el usuario si no tiene órdenes asociadas |
+| `GET` | `/api/orders` | Cliente: lista solo sus órdenes; empleado: permite filtrar por `userId` y `status` |
+| `GET` | `/api/orders/{id}` | Cliente: obtiene solo una orden propia; empleado: puede consultar cualquiera |
+| `POST` | `/api/orders` | Cliente: crea una orden para sí mismo; empleado: puede crearla para un cliente |
+| `PUT` | `/api/orders/{id}` | Empleado: edita envío, opción aleatoria e ítems mientras esté pendiente |
+| `PUT` | `/api/orders/{id}/status` | Empleado: cambia de pendiente a completada o cancelada |
+| `DELETE` | `/api/orders/{id}` | Empleado: cancela una orden pendiente y devuelve existencias; no borra historial |
+| `POST` | `/api/auth/login` | Inicia sesión con correo o número de identificación y devuelve el perfil sin datos sensibles |
+| `GET` | `/api/auth/me` | Devuelve el perfil del usuario autenticado |
+| `POST` | `/api/auth/logout` | Cierra la sesión y elimina la cookie de sesión |
+| `GET` | `/api/reports/active-products` | Lista productos con stock en al menos una variante, incluyendo el stock agregado |
+| `GET` | `/api/reports/top-selling-products` | Devuelve hasta cinco productos ordenados por unidades vendidas en órdenes completadas |
+| `GET` | `/api/reports/frequent-customers` | Devuelve hasta cinco clientes con cinco o más órdenes completadas en los últimos tres meses |
+
+### Permisos por rol
+
+- `CUSTOMER`: puede consultar productos y variantes; crear órdenes para su propio usuario y consultar únicamente sus órdenes. El backend valida que el `userId` enviado al crear una orden coincida con la cuenta autenticada. No puede editar, completar ni cancelar órdenes.
+- `EMPLOYEE`: puede consultar y administrar usuarios, productos, variantes y órdenes; también puede consultar categorías y reportes. Las rutas `/api/discounts/**` están reservadas para este rol.
+- El login está disponible sin autenticación; `/api/auth/me` y el resto de rutas protegidas requieren una cuenta activa.
+
+Los descuentos actuales no tienen un CRUD independiente: `order_discount` guarda el resultado calculado por las reglas de negocio para cada orden. La ruta de descuentos está protegida para empleados si se añade un módulo independiente después.
+
+### Reportes
+
+Los reportes responden JSON y devuelven una lista vacía cuando no hay resultados. El reporte de productos activos suma el stock de sus variantes y considera activo el producto si ese total es mayor que cero. El top de ventas agrupa las variantes por producto y cuenta únicamente órdenes completadas; muestra unidades vendidas e ingresos calculados con los precios guardados en cada ítem al momento de compra. El top de clientes frecuentes cuenta órdenes completadas en los tres meses móviles anteriores a la consulta, usando la zona horaria configurada en `app.discounts.zone`; solo incluye clientes que alcanzan cinco órdenes y los ordena por cantidad de órdenes.
 
 ### Crear un producto
 
@@ -155,6 +196,48 @@ Todos los endpoints están bajo `/api` y requieren autenticación con la configu
 La respuesta de creación de variante incluye el SKU generado.
 
 La actualización de variante recibe los atributos `type`, `color` y `size`. No cambia su SKU ni la cantidad en inventario; el stock se administra por separado.
+
+### Crear un usuario cliente
+
+El usuario debe tener un perfil que coincida con su rol. La contraseña se recibe en texto solo para procesarla y nunca se devuelve en respuestas.
+
+```json
+{
+  "numberIdentification": "10203040",
+  "firstName": "Ana",
+  "lastName": "Pérez",
+  "password": "una-clave-segura",
+  "phoneNumber": "3001234567",
+  "email": "ana@example.com",
+  "role": "CUSTOMER",
+  "customerProfile": {
+    "city": "Bogotá",
+    "address": "Calle 1 # 2-3"
+  }
+}
+```
+
+Para un usuario con rol `EMPLOYEE`, se envía `employeeProfile` con `position` y, opcionalmente, `permissions`, en lugar de `customerProfile`.
+
+### Crear una orden
+
+`unitPriceAtPurchase`, subtotal, envío total, porcentaje y valor del descuento se calculan en el backend. En una orden normal (`randomOrder: false`), el cliente envía las variantes y cantidades. En una orden aleatoria (`randomOrder: true`), omite `items`: el backend elige cuatro variantes distintas con stock y agrega una unidad de cada una. En ambos casos se envían usuario y costo de envío.
+
+```json
+{
+  "userId": 1,
+  "randomOrder": false,
+  "shippingCost": 5000.00,
+  "items": [
+    { "variantId": 2, "quantity": 2 },
+    { "variantId": 3, "quantity": 1 }
+  ]
+}
+```
+
+Para pedir una orden aleatoria, envía el mismo cuerpo sin la propiedad `items` y cambia `randomOrder` a `true`. Si hay menos de cuatro variantes con existencias, la API responde `409 Conflict`.
+
+La respuesta incluye el precio unitario fijado al momento de compra. Las órdenes se pueden filtrar, por ejemplo, con `/api/orders?userId=1&status=COMPLETED`.
 
 ## Configuración local
 
@@ -191,17 +274,30 @@ La API queda en `http://localhost:8080`. La base debe estar creada antes de inic
 
 ### Autenticación durante desarrollo
 
-`SecurityConfig` protege todas las rutas con Spring Security y habilita HTTP Basic y formulario de inicio de sesión. En el estado actual, Spring Boot genera un usuario local predeterminado y muestra su contraseña en los logs al iniciar la aplicación. Por ahora no se han conectado las tablas `users`, `customer` y `employee` al proceso de autenticación ni se han configurado roles de negocio. La excepción de CSRF aplica a `/api/**` para facilitar las pruebas actuales; debe revisarse al integrar autenticación real y el frontend.
+`SecurityConfig` usa las cuentas de `users` para HTTP Basic, el formulario web y el endpoint de sesión. Se puede iniciar sesión con correo electrónico o número de identificación y la contraseña guardada como BCrypt. Las cuentas `INACTIVE` no pueden autenticarse. El login REST guarda el contexto de seguridad en una sesión HTTP; conserva la cookie `JSESSIONID` para las siguientes peticiones y usa `/api/auth/me` para consultar el perfil. Los roles `CUSTOMER` y `EMPLOYEE` se asignan como autoridades y las rutas de API aplican las restricciones descritas arriba. La excepción de CSRF aplica a `/api/**` para facilitar las pruebas actuales; debe revisarse antes de exponer el frontend.
+
+Ejemplo de `POST /api/auth/login`:
+
+```json
+{
+  "username": "ana@example.com",
+  "password": "una-clave-segura"
+}
+```
+
+La respuesta no contiene el hash de contraseña. En Postman conserva la cookie de sesión que retorna el login; también se mantiene HTTP Basic para probar los endpoints directamente.
 
 ## Siguientes etapas sugeridas
 
 1. Definir la baja lógica/archivado del producto y completar las operaciones de inventario, incluida la consulta y actualización de existencias.
-2. Implementar creación y consulta de órdenes con sus `order_item`, validando stock y registrando el precio al momento de compra.
-3. Implementar los descuentos y sus reglas, incluyendo el cálculo de clientes frecuentes.
-4. Desarrollar auditoría y reportes exigidos por la prueba.
-5. Agregar la autenticación y autorización de usuarios de negocio.
-6. Construir el frontend Angular y conectarlo a la API.
-7. Ampliar las pruebas de integración y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
+2. Desarrollar la auditoría exigida por la prueba.
+3. Probar manualmente la matriz de permisos y revisar CSRF/CORS al integrar Angular.
+4. Construir el frontend Angular y conectarlo a la API mediante la sesión de usuario.
+5. Ampliar las pruebas de integración contra MySQL y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
+
+### Ventana semanal de descuentos
+
+La ventana está configurada para los martes y jueves, entre las 18:00 y las 21:00, hora de Colombia (`America/Bogota`). El descuento se determina usando la fecha y hora local en que se crea la orden. Las 18:00 están incluidas y las 21:00 ya están fuera de la ventana. Los días, horas y zona están en `application.properties` (`app.discounts.days`, `app.discounts.start-time`, `app.discounts.end-time` y `app.discounts.zone`).
 
 ## Integración continua
 
