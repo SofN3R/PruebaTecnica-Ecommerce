@@ -11,8 +11,9 @@ Backend para la prueba técnica de desarrollo. El proyecto se está construyendo
 | Productos | Endpoints CRUD implementados; el borrado está protegido si existen variantes |
 | Variantes e inventario inicial | CRUD de variantes implementado; SKU autogenerado e inventario ligado a cada variante |
 | Categorías | CRUD REST implementado; se puede cargar una categoría inicial desde la API |
-| Pedidos, ítems y descuentos | Modelo de datos definido; lógica y endpoints pendientes |
-| Usuarios, clientes, empleados y auditoría | Modelo de datos definido; lógica y endpoints pendientes |
+| Pedidos, ítems y descuentos | CRUD de órdenes implementado; ítems y descuento se gestionan dentro del pedido |
+| Usuarios, clientes y empleados | CRUD implementado; las contraseñas se guardan con BCrypt |
+| Auditoría y reportes | Modelo de datos definido; lógica y endpoints pendientes |
 | Angular | Pendiente |
 | CI | GitHub Actions configurado para compilar y ejecutar `clean verify` en push y pull request |
 | CD, Docker y SonarQube | Considerados para etapas posteriores; aún no configurados |
@@ -24,7 +25,7 @@ La compilación Maven del backend y de las fuentes de prueba terminó correctame
 
 La prueba pide un servicio de e-commerce con backend Spring Boot y frontend con Node.js y TypeScript. El alcance identificado incluye gestión de productos, inventarios y órdenes, búsqueda de productos, consulta de productos activos, reportes de los cinco productos más vendidos y clientes frecuentes, y registro de auditoría.
 
-La implementación se está organizando en módulos. Por ahora el trabajo se concentra en el catálogo de productos, sus variantes y el inventario asociado. Las reglas de pedidos y descuentos están documentadas como decisiones de diseño, pero aún no están implementadas.
+La implementación se está organizando en módulos. Ya están implementados el catálogo, sus variantes, el inventario asociado, las categorías, los usuarios y la gestión transaccional de órdenes con sus descuentos.
 
 ## Tecnologías
 
@@ -57,6 +58,9 @@ controller/   Controladores REST; traducen HTTP a llamadas a servicios
 dto/
   product/    Solicitudes y respuestas del módulo de productos
   variant/    Solicitudes y respuestas del módulo de variantes
+  category/   Solicitudes y respuestas del módulo de categorías
+  order/      Solicitudes y respuestas del módulo de órdenes
+  user/       Solicitudes y respuestas del módulo de usuarios y perfiles
 model/        Entidades JPA y relaciones
 repository/   Acceso a datos mediante Spring Data JPA
 service/      Reglas de negocio y coordinación transaccional
@@ -91,8 +95,13 @@ Estas reglas se decidieron para resolver ambigüedades del enunciado; todavía f
 - Los descuentos se calculan a nivel de orden, no por producto.
 - El envío se cobra una vez por orden.
 - `order_item` conserva la cantidad y el precio unitario al momento de la compra, para que los cambios posteriores de precio no alteren el historial.
-- La decisión actual es guardar en `order_discount` el descuento final de la orden (un registro por orden), incluyendo su porcentaje, monto y banderas que indiquen si aplicaron los beneficios de cliente frecuente o pedido aleatorio.
+- `order_discount` guarda un único registro por orden con el descuento calculado, el porcentaje, el monto y las banderas de cliente frecuente/pedido aleatorio. El cliente no envía ni modifica manualmente los descuentos.
 - Para los totales se definió: `subtotal` como suma de ítems, `total` como subtotal más envío y `final_amount` como total menos el descuento.
+- El 10 % y el 50 % solo se habilitan dentro de la ventana de tiempo configurada. El 50 % requiere además que se haya seleccionado pedido aleatorio; ambos porcentajes base son excluyentes. Si el cliente es frecuente, se agregan cinco puntos porcentuales al porcentaje que corresponda.
+- Al crear una orden se verifica y descuenta el stock de cada variante dentro de la misma transacción. Las filas de inventario se bloquean durante la operación para evitar vender existencias concurrentemente.
+- Una orden inicia como `PENDING`. Solo una orden pendiente puede editarse o cambiar a `COMPLETED`/`CANCELLED`. Cancelar devuelve las cantidades al inventario; una orden completada conserva su historial.
+- El usuario que realiza una orden debe tener rol `CUSTOMER`, un perfil de cliente y estado `ACTIVE`. Los perfiles `CUSTOMER` y `EMPLOYEE` se crean/actualizan junto con el usuario.
+- El hash de contraseña nunca forma parte de la respuesta de API; se genera con BCrypt. La autenticación HTTP Basic existente todavía usa el usuario de desarrollo generado por Spring Boot, no estas cuentas de negocio.
 
 ### Otras decisiones
 
@@ -125,6 +134,17 @@ Todos los endpoints están bajo `/api` y requieren autenticación con la configu
 | `GET` | `/api/products/{productId}/variants/{variantId}` | Obtiene una variante perteneciente a ese producto |
 | `PUT` | `/api/products/{productId}/variants/{variantId}` | Actualiza los atributos descriptivos de una variante; conserva SKU y stock |
 | `DELETE` | `/api/products/{productId}/variants/{variantId}` | Elimina variante e inventario; responde conflicto si existe en pedidos |
+| `GET` | `/api/users` | Lista usuarios y el perfil de cliente o empleado, sin incluir hashes de contraseña |
+| `GET` | `/api/users/{id}` | Obtiene un usuario y su perfil |
+| `POST` | `/api/users` | Crea usuario y su perfil `CUSTOMER` o `EMPLOYEE`; hashea la contraseña |
+| `PUT` | `/api/users/{id}` | Actualiza los datos y el perfil; cambia la contraseña solo si se envía una nueva |
+| `DELETE` | `/api/users/{id}` | Elimina el usuario si no tiene órdenes asociadas |
+| `GET` | `/api/orders` | Lista órdenes; admite filtros `userId` y `status` |
+| `GET` | `/api/orders/{id}` | Obtiene la orden, sus ítems y el descuento aplicado |
+| `POST` | `/api/orders` | Crea una orden con ítems, calcula descuentos y descuenta inventario |
+| `PUT` | `/api/orders/{id}` | Edita envío, opción aleatoria e ítems mientras la orden esté pendiente |
+| `PUT` | `/api/orders/{id}/status` | Cambia de pendiente a completada o cancelada |
+| `DELETE` | `/api/orders/{id}` | Cancela una orden pendiente y devuelve sus existencias; no borra el historial |
 
 ### Crear un producto
 
@@ -155,6 +175,46 @@ Todos los endpoints están bajo `/api` y requieren autenticación con la configu
 La respuesta de creación de variante incluye el SKU generado.
 
 La actualización de variante recibe los atributos `type`, `color` y `size`. No cambia su SKU ni la cantidad en inventario; el stock se administra por separado.
+
+### Crear un usuario cliente
+
+El usuario debe tener un perfil que coincida con su rol. La contraseña se recibe en texto solo para procesarla y nunca se devuelve en respuestas.
+
+```json
+{
+  "numberIdentification": "10203040",
+  "firstName": "Ana",
+  "lastName": "Pérez",
+  "password": "una-clave-segura",
+  "phoneNumber": "3001234567",
+  "email": "ana@example.com",
+  "role": "CUSTOMER",
+  "customerProfile": {
+    "city": "Bogotá",
+    "address": "Calle 1 # 2-3"
+  }
+}
+```
+
+Para un usuario con rol `EMPLOYEE`, se envía `employeeProfile` con `position` y, opcionalmente, `permissions`, en lugar de `customerProfile`.
+
+### Crear una orden
+
+`unitPriceAtPurchase`, subtotal, envío total, porcentaje y valor del descuento se calculan en el backend. El cliente solo envía las variantes, cantidades, usuario, costo de envío y si solicitó pedido aleatorio.
+
+```json
+{
+  "userId": 1,
+  "randomOrder": false,
+  "shippingCost": 5000.00,
+  "items": [
+    { "variantId": 2, "quantity": 2 },
+    { "variantId": 3, "quantity": 1 }
+  ]
+}
+```
+
+La respuesta incluye el precio unitario fijado al momento de compra. Las órdenes se pueden filtrar, por ejemplo, con `/api/orders?userId=1&status=COMPLETED`.
 
 ## Configuración local
 
@@ -196,12 +256,14 @@ La API queda en `http://localhost:8080`. La base debe estar creada antes de inic
 ## Siguientes etapas sugeridas
 
 1. Definir la baja lógica/archivado del producto y completar las operaciones de inventario, incluida la consulta y actualización de existencias.
-2. Implementar creación y consulta de órdenes con sus `order_item`, validando stock y registrando el precio al momento de compra.
-3. Implementar los descuentos y sus reglas, incluyendo el cálculo de clientes frecuentes.
-4. Desarrollar auditoría y reportes exigidos por la prueba.
-5. Agregar la autenticación y autorización de usuarios de negocio.
-6. Construir el frontend Angular y conectarlo a la API.
-7. Ampliar las pruebas de integración y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
+2. Desarrollar auditoría y reportes exigidos por la prueba.
+3. Conectar las cuentas de negocio con el proceso de autenticación/autorización.
+4. Construir el frontend Angular y conectarlo a la API.
+5. Agregar pruebas unitarias y de integración para órdenes y usuarios, además de análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
+
+### Configurar la ventana de descuentos
+
+Por defecto, la ventana de tiempo no está habilitada porque el rango depende de las fechas que se definan para la prueba. Configura ambos valores como fecha y hora ISO local (`yyyy-MM-dd'T'HH:mm:ss`) en las variables de entorno `DISCOUNT_TIME_WINDOW_START` y `DISCOUNT_TIME_WINDOW_END`. El 10 % o el 50 % se aplican solo si la fecha de creación de la orden cae dentro de ese intervalo.
 
 ## Integración continua
 

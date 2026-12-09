@@ -47,6 +47,14 @@ public class Inventory {
         return stock;
     }
 
+    public Variant getVariant() {
+        return variant;
+    }
+
+    public void setStock(Integer stock) {
+        this.stock = stock;
+    }
+
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
     }
