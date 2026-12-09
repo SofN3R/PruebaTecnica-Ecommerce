@@ -291,8 +291,8 @@ La respuesta no contiene el hash de contraseña. En Postman conserva la cookie d
 
 1. Definir la baja lógica/archivado del producto y completar las operaciones de inventario, incluida la consulta y actualización de existencias.
 2. Desarrollar la auditoría exigida por la prueba.
-3. Probar manualmente la matriz de permisos y revisar CSRF/CORS al integrar Angular.
-4. Construir el frontend Angular y conectarlo a la API mediante la sesión de usuario.
+3. Probar manualmente la matriz de permisos y revisar CSRF antes de exponer la aplicación.
+4. Ampliar el frontend Angular y conectarlo a órdenes y reportes; implementar ajuste de inventario cuando exista ese endpoint en el backend.
 5. Ampliar las pruebas de integración contra MySQL y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
 
 ### Ventana semanal de descuentos
@@ -302,3 +302,34 @@ La ventana está configurada para los martes y jueves, entre las 18:00 y las 21:
 ## Integración continua
 
 El workflow `.github/workflows/ci.yml` corre en cada push y en los pull requests dirigidos a `develop` o `main`. Inicia un contenedor MySQL 8, ejecuta `database/schema.sql`, configura Java 21 y corre `./mvnw clean verify`. Por ahora valida compilación y pruebas; no publica ni despliega la aplicación.
+
+## Frontend Angular
+
+Se agregó una interfaz inicial en `frontend/`, creada con Angular 22 y TypeScript 6. Incluye inicio de sesión por correo o identificación, catálogo con imágenes reservadas, variantes agregables al pedido y creación de órdenes. La navegación de clientes muestra la tienda; los empleados tienen las secciones de usuarios, productos, inventario, variantes y categorías. El backend sigue aplicando los permisos de cada operación.
+
+El inicio de sesión conserva la sesión HTTP (`JSESSIONID`). El proxy de desarrollo de Angular reenvía `/api` al backend `http://localhost:8080`, por lo que no hace falta configurar CORS para ejecutar ambos localmente. La orden envía al backend el usuario autenticado, variantes, cantidades y costo de envío; el backend valida stock y calcula descuentos y total final. El inventario permite consultar existencias por variante y definir stock inicial al crear producto o variante; todavía no se puede ajustar stock desde la interfaz porque el backend no expone esa operación.
+
+Abre dos terminales desde la raíz del repositorio. En PowerShell, selecciona Node 26 para la sesión actual (si ya es la versión activa, omite las dos primeras líneas):
+
+```powershell
+$env:Path = "$env:APPDATA\fnm\node-versions\v26.15.0\installation;$env:Path"
+node --version
+```
+
+El resultado debe ser `v26.15.0`. Luego ejecuta el backend en una terminal:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+```powershell
+cd frontend
+npm install
+npm start
+```
+
+La interfaz queda en `http://localhost:4200`. Inicia sesión con una cuenta que ya exista en la base de datos. Para compilar la aplicación Angular:
+
+```powershell
+npm run build
+```

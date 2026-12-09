@@ -1,0 +1,170 @@
+@if (!user()) {
+  <main class="login-page">
+    <section class="login-card">
+      <a class="brand" href="/" aria-label="Tienda inicio"><span class="brand-mark">T</span><span>tienda<span class="brand-accent">.</span></span></a>
+      <p class="eyebrow">ECOMMERCE · THOMAS GREG</p>
+      <h1>Bienvenido de nuevo</h1>
+      <p class="muted">Inicia sesión con tu correo o número de identificación.</p>
+
+      @if (notice(); as message) {
+        <div class="notice" [class.error]="message.kind === 'error'" [class.success]="message.kind === 'success'" [class.info]="message.kind === 'info'">{{ message.text }}</div>
+      }
+
+      <form [formGroup]="loginForm" (ngSubmit)="login()" class="form-stack">
+        <label>Correo o identificación
+          <input type="text" formControlName="username" autocomplete="username" placeholder="ana@example.com" required>
+        </label>
+        <label>Contraseña
+          <input type="password" formControlName="password" autocomplete="current-password" placeholder="Tu contraseña" required>
+        </label>
+        <button class="button primary full" type="submit" [disabled]="loading()">{{ loading() ? 'Ingresando…' : 'Iniciar sesión' }}</button>
+      </form>
+      <p class="login-footnote">El acceso a cada opción depende de los permisos configurados en el backend.</p>
+    </section>
+    <aside class="login-art">
+      <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+      <div class="art-copy"><span class="eyebrow">COMPRA SIMPLE</span><h2>Encuentra eso que estabas buscando.</h2><p>Productos, categorías y novedades en un solo lugar.</p></div>
+      <div class="art-box box-one">✦</div><div class="art-box box-two">T</div>
+    </aside>
+  </main>
+} @else {
+  <div class="app-shell">
+    <aside class="sidebar">
+      <button class="brand brand-button" type="button" (click)="goTo('shop')"><span class="brand-mark">T</span><span>tienda<span class="brand-accent">.</span></span></button>
+      <div class="side-label">MENÚ</div>
+      <nav class="nav-list" aria-label="Navegación principal">
+        <button class="nav-item" [class.selected]="activeSection() === 'shop'" (click)="goTo('shop')"><span>⌂</span>Tienda</button>
+        @if (user()!.role === 'EMPLOYEE') {
+          <div class="side-label admin-label">ADMINISTRACIÓN</div>
+          <button class="nav-item" [class.selected]="activeSection() === 'users'" (click)="goTo('users')"><span>♙</span>Usuarios</button>
+          <button class="nav-item" [class.selected]="activeSection() === 'products'" (click)="goTo('products')"><span>▧</span>Productos</button>
+          <button class="nav-item" [class.selected]="activeSection() === 'inventory'" (click)="goTo('inventory')"><span>▤</span>Inventario</button>
+          <button class="nav-item" [class.selected]="activeSection() === 'variants'" (click)="goTo('variants')"><span>◇</span>Variantes</button>
+          <button class="nav-item" [class.selected]="activeSection() === 'categories'" (click)="goTo('categories')"><span>▦</span>Categorías</button>
+        }
+      </nav>
+      <div class="sidebar-bottom"><div class="avatar">{{ user()!.firstName.charAt(0) }}{{ user()!.lastName.charAt(0) }}</div><div class="sidebar-user"><strong>{{ user()!.firstName }} {{ user()!.lastName }}</strong><span>{{ roleLabel(user()!.role) }}</span></div></div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Inicio</span><span class="crumb-slash">/</span><strong>{{ sectionTitle() }}</strong></div>
+        <div class="topbar-actions"><span class="session-user">{{ user()!.email }}</span><button class="button quiet small" (click)="logout()">Cerrar sesión <span aria-hidden="true">↗</span></button></div>
+      </header>
+
+      <div class="page-content">
+        @if (notice(); as message) {
+          <div class="notice page-notice" [class.error]="message.kind === 'error'" [class.success]="message.kind === 'success'" [class.info]="message.kind === 'info'">{{ message.text }}<button aria-label="Cerrar aviso" (click)="notice.set(null)">×</button></div>
+        }
+
+        @if (activeSection() === 'shop') {
+          <section class="store-hero">
+            <div class="hero-text"><p class="eyebrow">DESCUBRE LA TIENDA</p><h1>Pequeños hallazgos,<br><span>grandes favoritos.</span></h1><p>Explora nuestro catálogo y encuentra lo que necesitas.</p></div>
+            <div class="hero-decoration"><span class="hero-spark">✳</span><div class="hero-circle"></div><div class="hero-card">NUEVA<br><strong>COLECCIÓN</strong></div></div>
+          </section>
+          <section class="catalog-section">
+            <div class="section-heading"><div><p class="eyebrow">CATÁLOGO</p><h2>Productos destacados</h2></div><label class="search-box"><span>⌕</span><input type="search" placeholder="Buscar productos…" (input)="setSearch($event)"></label></div>
+            @if (loading()) { <div class="loading-line">Cargando productos…</div> }
+            @if (!loading() && shopProducts().length === 0) { <div class="empty-state"><div class="empty-icon">▧</div><h3>No encontramos productos</h3><p>Prueba otra búsqueda o vuelve más tarde.</p></div> }
+            <div class="product-grid">
+              @for (product of shopProducts(); track product.id) {
+                <article class="product-card">
+                  <div class="product-image"><span class="image-note">ESPACIO PARA IMAGEN</span><span class="product-tag">{{ product.categoryName }}</span><span class="image-symbol">✳</span></div>
+                  <div class="product-info">
+                    <div class="product-meta"><span>{{ product.brand || 'Colección' }}</span><span [class.out-of-stock]="product.availableStock < 1">{{ product.availableStock > 0 ? 'Disponible' : 'Agotado' }}</span></div>
+                    <h3>{{ product.name }}</h3><p>{{ product.description || 'Un producto para acompañarte todos los días.' }}</p>
+                    <div class="variant-list"><div class="variant-list-title">Variantes disponibles</div>
+                      @for (variant of storeVariants()[product.id] ?? []; track variant.id) {
+                        <div class="variant-option"><div><strong>{{ variantLabel(variant) }}</strong><small>{{ variant.sku }} · {{ variant.stock ?? 0 }} disponibles</small></div><button class="add-variant" type="button" (click)="addToCart(product, variant)" [disabled]="(variant.stock ?? 0) < 1">Agregar +</button></div>
+                      } @empty { <div class="variant-empty">No hay variantes disponibles.</div> }
+                    </div>
+                    <div class="product-bottom"><strong>{{ product.price | currency:'COP':'symbol-narrow':'1.0-0' }}</strong><span>{{ product.availableStock }} unidades</span></div>
+                  </div>
+                </article>
+              }
+            </div>
+            <section class="cart-panel">
+              <div class="cart-heading"><div><p class="eyebrow">RESUMEN</p><h2>Tu pedido <span class="count-pill">{{ cart().length }}</span></h2></div><button class="text-button" type="button" (click)="cart.set([]); orderConfirmation.set(null)" [disabled]="cart().length === 0">Vaciar</button></div>
+              @if (orderConfirmation(); as order) {
+                <div class="order-receipt"><span class="receipt-check">✓</span><div><strong>Pedido {{ order.orderNumber }} creado</strong><small>Total final: {{ order.finalAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</small></div></div>
+              }
+              @if (cart().length === 0) { <div class="cart-empty">Agrega una o más variantes para comenzar tu pedido.</div> }
+              @else {
+                <div class="cart-items">@for (item of cart(); track item.variantId) {
+                  <div class="cart-item"><div class="cart-item-name"><strong>{{ item.productName }}</strong><small>{{ item.variantLabel }} · {{ item.sku }}</small><small>{{ item.unitPrice | currency:'COP':'symbol-narrow':'1.0-0' }} c/u</small></div><div class="quantity-control"><button type="button" (click)="changeCartQuantity(item.variantId, -1)" aria-label="Disminuir cantidad">−</button><span>{{ item.quantity }}</span><button type="button" (click)="changeCartQuantity(item.variantId, 1)" aria-label="Aumentar cantidad">+</button></div><strong class="cart-line-total">{{ item.unitPrice * item.quantity | currency:'COP':'symbol-narrow':'1.0-0' }}</strong><button class="remove-item" type="button" (click)="removeFromCart(item.variantId)" aria-label="Quitar del pedido">×</button></div>
+                }</div>
+                <form class="checkout-summary" [formGroup]="checkoutForm" (ngSubmit)="createOrder()"><label>Costo de envío (COP)<input type="number" min="0" step="100" formControlName="shippingCost"></label><div class="summary-totals"><div><span>Subtotal</span><strong>{{ cartSubtotal() | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div><span>Envío</span><strong>{{ checkoutForm.controls.shippingCost.value | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div></div><button class="button primary" type="submit" [disabled]="loading() || cart().length === 0">{{ loading() ? 'Creando pedido…' : 'Crear pedido' }}</button><small>Descuentos aplicables y total final se calculan en el backend.</small></form>
+              }
+            </section>
+          </section>
+        }
+
+        @if (activeSection() === 'users') {
+          <section class="admin-page">
+            <div class="section-heading admin-heading"><div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Usuarios</h1><p class="muted">Crea y administra las cuentas de clientes y empleados.</p></div><button class="button primary" type="button" (click)="startNewUser()">＋ Nuevo usuario</button></div>
+            <div class="admin-layout">
+              <form class="panel form-panel" [formGroup]="userForm" (ngSubmit)="saveUser()">
+                <div class="panel-title"><h2>{{ editingUserId() === null ? 'Crear usuario' : 'Editar usuario' }}</h2>@if (editingUserId() !== null) { <button type="button" class="text-button" (click)="startNewUser()">Cancelar edición</button> }</div>
+                <div class="form-grid">
+                  <label>Identificación<input formControlName="numberIdentification" placeholder="10203040" required></label>
+                  <label>Rol<select formControlName="role"><option value="CUSTOMER">Cliente</option><option value="EMPLOYEE">Empleado</option></select></label>
+                  <label>Nombres<input formControlName="firstName" required></label><label>Apellidos<input formControlName="lastName" required></label>
+                  <label>Correo electrónico<input type="email" formControlName="email" required></label><label>Teléfono<input formControlName="phoneNumber"></label>
+                  <label>Contraseña<input type="password" formControlName="password" [placeholder]="editingUserId() === null ? 'Mínimo 8 caracteres' : 'Dejar en blanco para conservar'"></label>
+                  @if (editingUserId() !== null) { <label>Estado<select formControlName="status"><option value="ACTIVE">Activo</option><option value="INACTIVE">Inactivo</option></select></label> }
+                  @if (userForm.controls.role.value === 'CUSTOMER') { <label>Ciudad<input formControlName="city"></label><label class="span-two">Dirección<input formControlName="address"></label> }
+                  @if (userForm.controls.role.value === 'EMPLOYEE') { <label>Cargo<input formControlName="position" required></label><label>Permisos<input formControlName="permissions" placeholder="Opcional"></label> }
+                </div>
+                <button class="button primary" type="submit" [disabled]="loading()">{{ editingUserId() === null ? 'Crear usuario' : 'Guardar cambios' }}</button>
+              </form>
+              <div class="panel table-panel"><div class="panel-title"><h2>Usuarios registrados</h2><span class="count-pill">{{ users().length }}</span></div>
+                @if (users().length === 0) { <div class="empty-small">No hay usuarios para mostrar.</div> }
+                @else { <div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@for (item of users(); track item.id) { <tr><td><strong>{{ item.firstName }} {{ item.lastName }}</strong><small>{{ item.email }} · {{ item.numberIdentification }}</small></td><td>{{ roleLabel(item.role) }}</td><td><span class="status-pill" [class.inactive]="item.status !== 'ACTIVE'">{{ statusLabel(item.status) }}</span></td><td class="actions"><button class="text-button" (click)="editUser(item)">Editar</button><button class="text-button danger-text" (click)="deleteUser(item)">Eliminar</button></td></tr> }</tbody></table></div> }
+              </div>
+            </div>
+          </section>
+        }
+
+        @if (activeSection() === 'products') {
+          <section class="admin-page"><div class="section-heading admin-heading"><div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Productos</h1><p class="muted">Administra el catálogo y su variante inicial.</p></div></div>
+            <div class="admin-layout">
+              <form class="panel form-panel" [formGroup]="productForm" (ngSubmit)="saveProduct()"><div class="panel-title"><h2>{{ editingProductId() === null ? 'Crear producto' : 'Editar producto' }}</h2>@if (editingProductId() !== null) { <button type="button" class="text-button" (click)="startNewProduct()">Cancelar edición</button> }</div>
+                <div class="form-grid"><label class="span-two">Nombre<input formControlName="name" required></label><label>Categoría<select formControlName="categoryId" required><option [ngValue]="null">Selecciona categoría</option>@for (category of categories(); track category.id) { <option [ngValue]="category.id">{{ category.name }}</option> }</select></label><label>Marca<input formControlName="brand"></label><label>Precio (COP)<input type="number" min="0" step="100" formControlName="price" required></label>@if (editingProductId() === null) { <label>Existencias iniciales<input type="number" min="0" formControlName="initialStock" required><small>Se asignan a la variante por defecto.</small></label> }<label class="span-two">Descripción<textarea rows="3" formControlName="description"></textarea></label></div>
+                <button class="button primary" type="submit" [disabled]="loading() || categories().length === 0">{{ editingProductId() === null ? 'Crear producto' : 'Guardar cambios' }}</button>
+                @if (categories().length === 0) { <p class="field-hint">Primero crea una categoría para poder registrar productos.</p> }
+              </form>
+              <div class="panel table-panel"><div class="panel-title"><h2>Catálogo</h2><span class="count-pill">{{ products().length }}</span></div>
+                @if (products().length === 0) { <div class="empty-small">No hay productos para mostrar.</div> } @else { <div class="table-wrap"><table><thead><tr><th>Producto</th><th>Precio</th><th>Stock</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@for (product of products(); track product.id) { <tr><td><strong>{{ product.name }}</strong><small>{{ product.categoryName }} · {{ product.brand || 'Sin marca' }}</small></td><td>{{ product.price | currency:'COP':'symbol-narrow':'1.0-0' }}</td><td>{{ product.availableStock }}</td><td><span class="status-pill" [class.inactive]="!product.active">{{ product.active ? 'Activo' : 'Inactivo' }}</span></td><td class="actions"><button class="text-button" (click)="editProduct(product)">Editar</button><button class="text-button danger-text" (click)="deleteProduct(product)">Eliminar</button></td></tr> }</tbody></table></div> }
+              </div>
+            </div>
+          </section>
+        }
+
+        @if (activeSection() === 'categories') {
+          <section class="admin-page"><div class="section-heading admin-heading"><div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Categorías</h1><p class="muted">Organiza los productos en categorías fáciles de explorar.</p></div></div>
+            <div class="admin-layout"><form class="panel form-panel" [formGroup]="categoryForm" (ngSubmit)="saveCategory()"><div class="panel-title"><h2>{{ editingCategoryId() === null ? 'Crear categoría' : 'Editar categoría' }}</h2>@if (editingCategoryId() !== null) { <button type="button" class="text-button" (click)="startNewCategory()">Cancelar</button> }</div><div class="form-grid"><label>Código<input formControlName="code" placeholder="PAPELERIA" required></label><label>Nombre<input formControlName="name" required></label><label class="span-two">Descripción<textarea rows="3" formControlName="description"></textarea></label></div><button class="button primary" type="submit">{{ editingCategoryId() === null ? 'Crear categoría' : 'Guardar cambios' }}</button></form>
+              <div class="panel table-panel"><div class="panel-title"><h2>Categorías registradas</h2><span class="count-pill">{{ categories().length }}</span></div>@if (categories().length === 0) { <div class="empty-small">Todavía no hay categorías.</div> } @else { <div class="table-wrap"><table><thead><tr><th>Categoría</th><th>Código</th><th>Descripción</th><th>Acciones</th></tr></thead><tbody>@for (category of categories(); track category.id) { <tr><td><strong>{{ category.name }}</strong></td><td><span class="code-chip">{{ category.code }}</span></td><td>{{ category.description || '—' }}</td><td class="actions"><button class="text-button" (click)="editCategory(category)">Editar</button><button class="text-button danger-text" (click)="deleteCategory(category)">Eliminar</button></td></tr> }</tbody></table></div> }</div>
+            </div>
+          </section>
+        }
+
+        @if (activeSection() === 'variants') {
+          <section class="admin-page"><div class="section-heading admin-heading"><div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Variantes</h1><p class="muted">Cada variante pertenece a un producto y tiene su propio SKU y stock.</p></div></div>
+            <div class="panel variant-toolbar"><label>Producto<select [value]="selectedProductId() ?? ''" (change)="selectVariantProduct($event)"><option value="">Selecciona un producto</option>@for (product of products(); track product.id) { <option [value]="product.id">{{ product.name }}</option> }</select></label><span class="muted">{{ variants().length }} variantes</span></div>
+            <div class="admin-layout"><form class="panel form-panel" [formGroup]="variantForm" (ngSubmit)="saveVariant()"><div class="panel-title"><h2>{{ editingVariantId() === null ? 'Nueva variante' : 'Editar variante' }}</h2>@if (editingVariantId() !== null) { <button type="button" class="text-button" (click)="resetVariantForm()">Cancelar</button> }</div><div class="form-grid"><label>Tipo<input formControlName="type" placeholder="COLOR"></label><label>Color<input formControlName="color"></label><label>Talla<input formControlName="size"></label>@if (editingVariantId() === null) { <label>Existencias iniciales<input type="number" min="0" formControlName="initialStock" required></label> }</div><button class="button primary" type="submit" [disabled]="selectedProductId() === null">{{ editingVariantId() === null ? 'Crear variante' : 'Guardar cambios' }}</button></form>
+              <div class="panel table-panel"><div class="panel-title"><h2>Variantes del producto</h2></div>@if (variants().length === 0) { <div class="empty-small">Selecciona un producto con variantes para verlas aquí.</div> } @else { <div class="table-wrap"><table><thead><tr><th>SKU</th><th>Tipo</th><th>Color</th><th>Talla</th><th>Stock</th><th>Acciones</th></tr></thead><tbody>@for (variant of variants(); track variant.id) { <tr><td><span class="code-chip">{{ variant.sku }}</span></td><td>{{ variant.type || '—' }}</td><td>{{ variant.color || '—' }}</td><td>{{ variant.size || '—' }}</td><td>{{ variant.stock ?? 0 }}</td><td class="actions"><button class="text-button" (click)="editVariant(variant)">Editar</button><button class="text-button danger-text" (click)="deleteVariant(variant)">Eliminar</button></td></tr> }</tbody></table></div> }</div>
+            </div>
+          </section>
+        }
+
+        @if (activeSection() === 'inventory') {
+          <section class="admin-page"><div class="section-heading admin-heading"><div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Inventario</h1><p class="muted">Consulta las existencias actuales por variante.</p></div><button class="button secondary" (click)="loadInventory()">↻ Actualizar</button></div>
+            <div class="notice info">Por ahora el backend permite consultar existencias y definir stock inicial al crear producto o variante. La operación para ajustar stock todavía no está disponible.</div>
+            <div class="panel table-panel inventory-table"><div class="panel-title"><h2>Existencias</h2><span class="count-pill">{{ inventoryRows().length }} variantes</span></div>@if (loading()) { <div class="loading-line">Consultando inventario…</div> } @else if (inventoryRows().length === 0) { <div class="empty-small">No hay existencias para mostrar.</div> } @else { <div class="table-wrap"><table><thead><tr><th>Producto</th><th>SKU</th><th>Tipo / color / talla</th><th>Stock disponible</th></tr></thead><tbody>@for (row of inventoryRows(); track row.sku) { <tr><td><strong>{{ row.productName }}</strong></td><td><span class="code-chip">{{ row.sku }}</span></td><td>{{ row.type || '—' }} · {{ row.color || '—' }} · {{ row.size || '—' }}</td><td><span class="stock-number" [class.low-stock]="row.stock < 3">{{ row.stock }}</span></td></tr> }</tbody></table></div> }</div>
+          </section>
+        }
+        <footer class="page-footer">Tienda <span>·</span> Servicio de comercio electrónico</footer>
+      </div>
+    </main>
+  </div>
+}
