@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS customer (
     id_user BIGINT UNSIGNED NOT NULL,
     city VARCHAR(120) NULL,
     address VARCHAR(255) NULL,
+    frequent_customer BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (id),
     UNIQUE KEY uk_customer_user (id_user),
     CONSTRAINT fk_customer_user
