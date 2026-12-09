@@ -116,26 +116,26 @@ class OrderServiceTest {
     @Test
     void createInWindowAppliesFiftyPercentForRandomOrder() {
         useClock(LocalDateTime.of(2026, 12, 10, 20, 59, 59));
-        prepareCreate(0, 10);
+        prepareRandomCreate(0, 10);
 
         OrderResponse result = orderService.create(request(true));
 
         assertEquals(new BigDecimal("50.00"), result.discountPercentage());
-        assertEquals(new BigDecimal("5000.00"), result.discountAmount());
-        assertEquals(new BigDecimal("5000.00"), result.finalAmount());
+        assertEquals(new BigDecimal("7500.00"), result.discountAmount());
+        assertEquals(new BigDecimal("7500.00"), result.finalAmount());
         assertTrue(result.discount().randomOrderDiscount());
         assertFalse(result.discount().additionalDiscount());
     }
 
     @Test
     void createInWindowAddsFrequentCustomerDiscountToFiftyPercent() {
-        prepareCreate(5, 10);
+        prepareRandomCreate(5, 10);
 
         OrderResponse result = orderService.create(request(true));
 
         assertEquals(new BigDecimal("55.00"), result.discountPercentage());
-        assertEquals(new BigDecimal("5500.00"), result.discountAmount());
-        assertEquals(new BigDecimal("4500.00"), result.finalAmount());
+        assertEquals(new BigDecimal("8250.00"), result.discountAmount());
+        assertEquals(new BigDecimal("6750.00"), result.finalAmount());
         assertTrue(result.discount().additionalDiscount());
         assertTrue(customer.isFrequentCustomer());
     }
@@ -156,13 +156,13 @@ class OrderServiceTest {
     @Test
     void createOutsideWindowAppliesOnlyFrequentCustomerDiscount() {
         useClock(LocalDateTime.of(2026, 12, 9, 19, 0));
-        prepareCreate(5, 10);
+        prepareRandomCreate(5, 10);
 
         OrderResponse result = orderService.create(request(true));
 
         assertEquals(new BigDecimal("5.00"), result.discountPercentage());
-        assertEquals(new BigDecimal("500.00"), result.discountAmount());
-        assertEquals(new BigDecimal("9500.00"), result.finalAmount());
+        assertEquals(new BigDecimal("750.00"), result.discountAmount());
+        assertEquals(new BigDecimal("14250.00"), result.finalAmount());
         assertEquals(DiscountType.FREQUENT_CUSTOMER, result.discount().discountType());
         assertFalse(result.discount().randomOrderDiscount());
     }
@@ -256,6 +256,68 @@ class OrderServiceTest {
         assertEquals(HttpStatus.BAD_REQUEST.value(), exception.getStatusCode().value());
         verify(inventoryRepository, never()).findByVariantIdsForUpdate(any());
         verify(orderRepository, never()).saveAndFlush(any(CustomerOrder.class));
+    }
+
+    @Test
+    void createRandomOrderSelectsFourDistinctAvailableVariantsWithOneUnitEach() {
+        prepareRandomCreate(0, 3);
+
+        OrderResponse result = orderService.create(request(true));
+
+        assertEquals(new BigDecimal("10000.00"), result.subtotal());
+        assertEquals(new BigDecimal("15000.00"), result.total());
+        assertEquals(new BigDecimal("7500.00"), result.finalAmount());
+        verify(inventoryRepository).findFourRandomAvailableVariantIdsForUpdate();
+        verify(orderItemRepository).saveAllAndFlush(org.mockito.ArgumentMatchers.argThat(items -> {
+            List<OrderItem> savedItems = new java.util.ArrayList<>();
+            items.forEach(savedItems::add);
+            return savedItems.size() == 4
+                    && savedItems.stream().allMatch(item -> item.getQuantity() == 1)
+                    && savedItems.stream().map(item -> item.getVariant().getId()).distinct().count() == 4;
+        }));
+    }
+
+    @Test
+    void createRandomOrderRejectsManualItems() {
+        prepareCustomer();
+        CreateOrderRequest request = new CreateOrderRequest(
+                USER_ID, true, SHIPPING, List.of(new OrderItemRequest(VARIANT_ID, 1))
+        );
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> orderService.create(request)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST.value(), exception.getStatusCode().value());
+        verify(inventoryRepository, never()).findFourRandomAvailableVariantIdsForUpdate();
+    }
+
+    @Test
+    void createRandomOrderRequiresFourVariantsInStock() {
+        prepareCustomer();
+        when(inventoryRepository.findFourRandomAvailableVariantIdsForUpdate())
+                .thenReturn(List.of(20L, 21L, 22L));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> orderService.create(request(true))
+        );
+
+        assertEquals(HttpStatus.CONFLICT.value(), exception.getStatusCode().value());
+        verify(inventoryRepository, never()).findByVariantIdsForUpdate(any());
+        verify(orderRepository, never()).saveAndFlush(any(CustomerOrder.class));
+    }
+
+    @Test
+    void createNonRandomOrderRequiresAtLeastOneItem() {
+        prepareCustomer();
+        CreateOrderRequest request = new CreateOrderRequest(USER_ID, false, SHIPPING, null);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class, () -> orderService.create(request)
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST.value(), exception.getStatusCode().value());
+        verify(inventoryRepository, never()).findByVariantIdsForUpdate(any());
     }
 
     @Test
@@ -361,11 +423,27 @@ class OrderServiceTest {
         product = product();
         variant = variant(product);
         inventory = new Inventory(variant, availableStock);
-        savedOrder = new AtomicReference<>();
+        stubCreateOrder(completedOrders, List.of(VARIANT_ID), List.of(inventory));
+    }
 
+    private void prepareRandomCreate(long completedOrders, int availableStock) {
+        prepareCustomer();
+        List<Long> randomIds = List.of(20L, 21L, 22L, 23L);
+        List<Inventory> randomInventories = randomIds.stream()
+                .map(id -> {
+                    Product randomProduct = product(id - 15);
+                    Variant randomVariant = variant(randomProduct, id);
+                    return new Inventory(randomVariant, availableStock);
+                })
+                .toList();
+        when(inventoryRepository.findFourRandomAvailableVariantIdsForUpdate()).thenReturn(randomIds);
+        stubCreateOrder(completedOrders, randomIds, randomInventories);
+    }
+
+    private void stubCreateOrder(long completedOrders, List<Long> variantIds, List<Inventory> inventories) {
+        savedOrder = new AtomicReference<>();
         when(customerRepository.findByUser_Id(USER_ID)).thenReturn(Optional.of(customer));
-        when(inventoryRepository.findByVariantIdsForUpdate(List.of(VARIANT_ID)))
-                .thenReturn(List.of(inventory));
+        when(inventoryRepository.findByVariantIdsForUpdate(variantIds)).thenReturn(inventories);
         when(orderRepository.countByUser_IdAndStatusAndCreateDateGreaterThanEqualAndCreateDateLessThanEqual(
                 eq(USER_ID), eq(OrderStatus.COMPLETED), any(LocalDateTime.class), any(LocalDateTime.class)
         )).thenReturn(completedOrders);
@@ -444,7 +522,8 @@ class OrderServiceTest {
 
     private CreateOrderRequest request(boolean randomOrder) {
         return new CreateOrderRequest(
-                USER_ID, randomOrder, SHIPPING, List.of(new OrderItemRequest(VARIANT_ID, 2))
+                USER_ID, randomOrder, SHIPPING,
+                randomOrder ? null : List.of(new OrderItemRequest(VARIANT_ID, 2))
         );
     }
 
@@ -457,16 +536,24 @@ class OrderServiceTest {
     }
 
     private Product product() {
+        return product(5L);
+    }
+
+    private Product product(Long productId) {
         Category category = new Category("PAPELERIA", "Papelería", null);
         ReflectionTestUtils.setField(category, "id", 1L);
         Product product = new Product("Marcador", category, "Sharpie", null, UNIT_PRICE);
-        ReflectionTestUtils.setField(product, "id", 5L);
+        ReflectionTestUtils.setField(product, "id", productId);
         return product;
     }
 
     private Variant variant(Product parent) {
-        Variant variant = new Variant(parent, "P0005-DEF", "DEFAULT", null, null);
-        ReflectionTestUtils.setField(variant, "id", VARIANT_ID);
+        return variant(parent, VARIANT_ID);
+    }
+
+    private Variant variant(Product parent, Long variantId) {
+        Variant variant = new Variant(parent, "P000" + parent.getId() + "-DEF", "DEFAULT", null, null);
+        ReflectionTestUtils.setField(variant, "id", variantId);
         return variant;
     }
 

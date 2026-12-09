@@ -5,9 +5,13 @@ import ecommerce.pruebaTecnicaTGS.dto.order.OrderResponse;
 import ecommerce.pruebaTecnicaTGS.dto.order.UpdateOrderRequest;
 import ecommerce.pruebaTecnicaTGS.dto.order.UpdateOrderStatusRequest;
 import ecommerce.pruebaTecnicaTGS.model.OrderStatus;
+import ecommerce.pruebaTecnicaTGS.model.UserRole;
+import ecommerce.pruebaTecnicaTGS.security.AuthenticatedUserDetails;
 import ecommerce.pruebaTecnicaTGS.service.OrderService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,9 +21,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -34,18 +40,38 @@ public class OrderController {
     @GetMapping
     public List<OrderResponse> findAll(
             @RequestParam(required = false) Long userId,
-            @RequestParam(required = false) OrderStatus status
+            @RequestParam(required = false) OrderStatus status,
+            @AuthenticationPrincipal AuthenticatedUserDetails authenticatedUser
     ) {
-        return orderService.findAll(userId, status);
+        Long effectiveUserId = authenticatedUser.getRole() == UserRole.CUSTOMER
+                ? authenticatedUser.getUserId() : userId;
+        return orderService.findAll(effectiveUserId, status);
     }
 
     @GetMapping("/{id}")
-    public OrderResponse findById(@PathVariable Long id) {
-        return orderService.findById(id);
+    public OrderResponse findById(
+            @PathVariable Long id,
+            @AuthenticationPrincipal AuthenticatedUserDetails authenticatedUser
+    ) {
+        OrderResponse order = orderService.findById(id);
+        if (authenticatedUser.getRole() == UserRole.CUSTOMER
+                && !Objects.equals(order.userId(), authenticatedUser.getUserId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No se encontró la orden con id " + id);
+        }
+        return order;
     }
 
     @PostMapping
-    public ResponseEntity<OrderResponse> create(@Valid @RequestBody CreateOrderRequest request) {
+    public ResponseEntity<OrderResponse> create(
+            @Valid @RequestBody CreateOrderRequest request,
+            @AuthenticationPrincipal AuthenticatedUserDetails authenticatedUser
+    ) {
+        if (authenticatedUser.getRole() == UserRole.CUSTOMER
+                && !Objects.equals(request.userId(), authenticatedUser.getUserId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Un cliente solo puede crear órdenes para su propia cuenta."
+            );
+        }
         OrderResponse created = orderService.create(request);
         return ResponseEntity.created(URI.create("/api/orders/" + created.id())).body(created);
     }

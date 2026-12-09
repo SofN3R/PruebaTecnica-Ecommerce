@@ -25,6 +25,16 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long> {
             """)
     List<Inventory> findByVariantIdsForUpdate(@Param("variantIds") List<Long> variantIds);
 
+    @Query(value = """
+            SELECT id_variant
+            FROM inventory
+            WHERE stock > 0
+            ORDER BY RAND()
+            LIMIT 4
+            FOR UPDATE
+            """, nativeQuery = true)
+    List<Long> findFourRandomAvailableVariantIdsForUpdate();
+
     @Query("""
             select v.product.id as productId, sum(i.stock) as availableStock
             from Inventory i

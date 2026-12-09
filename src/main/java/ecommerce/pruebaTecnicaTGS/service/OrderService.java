@@ -56,6 +56,7 @@ public class OrderService {
     private static final BigDecimal FIVE_PERCENT = new BigDecimal("5.00");
     private static final BigDecimal TEN_PERCENT = new BigDecimal("10.00");
     private static final BigDecimal FIFTY_PERCENT = new BigDecimal("50.00");
+    private static final int RANDOM_ORDER_ITEM_COUNT = 4;
 
     private final CustomerOrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -116,13 +117,14 @@ public class OrderService {
 
     public OrderResponse create(CreateOrderRequest request) {
         User user = getPurchasingCustomer(request.userId());
-        validateUniqueVariants(request.items());
-        List<Long> variantIds = request.items().stream().map(OrderItemRequest::variantId).sorted().toList();
+        List<OrderItemRequest> orderItems = resolveOrderItems(request);
+        validateUniqueVariants(orderItems);
+        List<Long> variantIds = orderItems.stream().map(OrderItemRequest::variantId).sorted().toList();
         Map<Long, Inventory> inventories = lockInventories(variantIds);
-        validateStock(request.items(), inventories);
+        validateStock(orderItems, inventories);
 
         LocalDateTime createdAt = now();
-        BigDecimal subtotal = subtotalForNewItems(request.items(), inventories);
+        BigDecimal subtotal = subtotalForNewItems(orderItems, inventories);
         BigDecimal shippingCost = request.shippingCost().setScale(2, RoundingMode.HALF_UP);
         BigDecimal total = subtotal.add(shippingCost).setScale(2, RoundingMode.HALF_UP);
         String orderNumber = "ORD-" + UUID.randomUUID().toString().replace("-", "")
@@ -134,7 +136,7 @@ public class OrderService {
         orderRepository.saveAndFlush(order);
 
         List<OrderItem> items = new ArrayList<>();
-        for (OrderItemRequest itemRequest : request.items()) {
+        for (OrderItemRequest itemRequest : orderItems) {
             Inventory inventory = inventories.get(itemRequest.variantId());
             inventory.setStock(inventory.getStock() - itemRequest.quantity());
             Variant variant = inventory.getVariant();
@@ -387,6 +389,36 @@ public class OrderService {
                 );
             }
         }
+    }
+
+    private List<OrderItemRequest> resolveOrderItems(CreateOrderRequest request) {
+        if (request.randomOrder()) {
+            if (request.items() != null && !request.items().isEmpty()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "No envíes ítems cuando randomOrder sea true; el servidor selecciona cuatro variantes."
+                );
+            }
+            List<Long> randomVariantIds = inventoryRepository.findFourRandomAvailableVariantIdsForUpdate();
+            if (randomVariantIds.size() < RANDOM_ORDER_ITEM_COUNT) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "No hay cuatro variantes diferentes con stock para generar el pedido aleatorio."
+                );
+            }
+            return randomVariantIds.stream()
+                    .limit(RANDOM_ORDER_ITEM_COUNT)
+                    .map(variantId -> new OrderItemRequest(variantId, 1))
+                    .toList();
+        }
+
+        if (request.items() == null || request.items().isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Debes enviar al menos un ítem cuando randomOrder sea false."
+            );
+        }
+        return request.items();
     }
 
     private User getPurchasingCustomer(Long userId) {

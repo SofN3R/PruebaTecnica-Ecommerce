@@ -1,5 +1,6 @@
 package ecommerce.pruebaTecnicaTGS.repository;
 
+import ecommerce.pruebaTecnicaTGS.dto.report.ActiveProductReportResponse;
 import ecommerce.pruebaTecnicaTGS.model.Product;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -29,4 +30,18 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Query("select p from Product p join fetch p.category where p.id = :id")
     Optional<Product> findDetailedById(@Param("id") Long id);
+
+    @Query("""
+            select new ecommerce.pruebaTecnicaTGS.dto.report.ActiveProductReportResponse(
+                p.id, p.name, p.brand, p.price, c.id, c.name, sum(i.stock)
+            )
+            from Product p
+            join p.category c
+            join p.variants v
+            join v.inventory i
+            where i.stock > 0
+            group by p.id, p.name, p.brand, p.price, c.id, c.name
+            order by p.name, p.id
+            """)
+    List<ActiveProductReportResponse> findActiveProductsReport();
 }
