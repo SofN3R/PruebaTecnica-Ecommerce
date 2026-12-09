@@ -66,6 +66,8 @@ public class SecurityConfig {
                         .hasAnyRole("CUSTOMER", "EMPLOYEE")
                         .requestMatchers("/api/users/**", "/api/categories/**", "/api/reports/**", "/api/discounts/**")
                         .hasRole("EMPLOYEE")
+                        .requestMatchers("/api/audit-logs/**")
+                        .hasRole("EMPLOYEE")
                         .requestMatchers("/api/products/**", "/api/orders/**")
                         .hasRole("EMPLOYEE")
                         .requestMatchers("/api/**").denyAll()
