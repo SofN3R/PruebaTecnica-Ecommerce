@@ -33,6 +33,11 @@ public class Inventory {
     protected Inventory() {
     }
 
+    public Inventory(Variant variant, Integer stock) {
+        this.variant = variant;
+        this.stock = stock;
+    }
+
     public Long getId() {
         return id;
     }
