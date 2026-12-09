@@ -16,7 +16,6 @@ import ecommerce.pruebaTecnicaTGS.repository.CustomerRepository;
 import ecommerce.pruebaTecnicaTGS.repository.EmployeeRepository;
 import ecommerce.pruebaTecnicaTGS.repository.UserRepository;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -32,20 +31,20 @@ public class UserService {
     private final CustomerRepository customerRepository;
     private final EmployeeRepository employeeRepository;
     private final CustomerOrderRepository orderRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final PasswordHashService passwordHashService;
 
     public UserService(
             UserRepository userRepository,
             CustomerRepository customerRepository,
             EmployeeRepository employeeRepository,
             CustomerOrderRepository orderRepository,
-            PasswordEncoder passwordEncoder
+            PasswordHashService passwordHashService
     ) {
         this.userRepository = userRepository;
         this.customerRepository = customerRepository;
         this.employeeRepository = employeeRepository;
         this.orderRepository = orderRepository;
-        this.passwordEncoder = passwordEncoder;
+        this.passwordHashService = passwordHashService;
     }
 
     @Transactional(readOnly = true)
@@ -73,7 +72,7 @@ public class UserService {
                 identification,
                 request.firstName().trim(),
                 request.lastName().trim(),
-                passwordEncoder.encode(request.password()),
+                passwordHashService.hash(request.password()),
                 normalize(request.phoneNumber()),
                 email,
                 request.role()
@@ -92,7 +91,7 @@ public class UserService {
         }
 
         String passwordHash = request.password() == null || request.password().isBlank()
-                ? null : passwordEncoder.encode(request.password());
+                ? null : passwordHashService.hash(request.password());
         user.update(
                 request.firstName().trim(),
                 request.lastName().trim(),
@@ -172,7 +171,11 @@ public class UserService {
 
     private UserResponse toResponse(User user) {
         CustomerProfileResponse customer = user.getCustomer() == null ? null
-                : new CustomerProfileResponse(user.getCustomer().getCity(), user.getCustomer().getAddress());
+                : new CustomerProfileResponse(
+                        user.getCustomer().getCity(),
+                        user.getCustomer().getAddress(),
+                        user.getCustomer().isFrequentCustomer()
+                );
         EmployeeProfileResponse employee = user.getEmployee() == null ? null
                 : new EmployeeProfileResponse(user.getEmployee().getPosition(), user.getEmployee().getPermissions());
         return new UserResponse(

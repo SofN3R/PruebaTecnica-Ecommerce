@@ -31,8 +31,15 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -57,8 +64,11 @@ public class OrderService {
     private final CustomerRepository customerRepository;
     private final VariantRepository variantRepository;
     private final InventoryRepository inventoryRepository;
-    private final LocalDateTime timeWindowStart;
-    private final LocalDateTime timeWindowEnd;
+    private final Set<DayOfWeek> timeWindowDays;
+    private final LocalTime timeWindowStart;
+    private final LocalTime timeWindowEnd;
+    private final ZoneId businessZone;
+    private final Clock clock;
 
     public OrderService(
             CustomerOrderRepository orderRepository,
@@ -68,8 +78,11 @@ public class OrderService {
             CustomerRepository customerRepository,
             VariantRepository variantRepository,
             InventoryRepository inventoryRepository,
-            @Value("${app.discounts.time-window-start:}") String timeWindowStart,
-            @Value("${app.discounts.time-window-end:}") String timeWindowEnd
+            @Value("${app.discounts.days:TUESDAY,THURSDAY}") String timeWindowDays,
+            @Value("${app.discounts.start-time:18:00}") String timeWindowStart,
+            @Value("${app.discounts.end-time:21:00}") String timeWindowEnd,
+            @Value("${app.discounts.zone:America/Bogota}") String businessZone,
+            Clock clock
     ) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
@@ -78,15 +91,16 @@ public class OrderService {
         this.customerRepository = customerRepository;
         this.variantRepository = variantRepository;
         this.inventoryRepository = inventoryRepository;
-        this.timeWindowStart = parseDate(timeWindowStart);
-        this.timeWindowEnd = parseDate(timeWindowEnd);
-        if ((this.timeWindowStart == null) != (this.timeWindowEnd == null)) {
-            throw new IllegalArgumentException(
-                    "Configura tanto DISCOUNT_TIME_WINDOW_START como DISCOUNT_TIME_WINDOW_END."
-            );
+        this.timeWindowDays = parseDays(timeWindowDays);
+        this.timeWindowStart = LocalTime.parse(timeWindowStart.trim());
+        this.timeWindowEnd = LocalTime.parse(timeWindowEnd.trim());
+        this.businessZone = ZoneId.of(businessZone.trim());
+        this.clock = clock;
+        if (this.timeWindowDays.isEmpty()) {
+            throw new IllegalArgumentException("Debe configurarse al menos un día para la ventana de descuentos.");
         }
-        if (this.timeWindowStart != null && this.timeWindowEnd.isBefore(this.timeWindowStart)) {
-            throw new IllegalArgumentException("La fecha final de descuentos debe ser posterior a la inicial.");
+        if (!this.timeWindowStart.isBefore(this.timeWindowEnd)) {
+            throw new IllegalArgumentException("La hora final debe ser posterior a la hora inicial.");
         }
     }
 
@@ -107,7 +121,7 @@ public class OrderService {
         Map<Long, Inventory> inventories = lockInventories(variantIds);
         validateStock(request.items(), inventories);
 
-        LocalDateTime createdAt = LocalDateTime.now();
+        LocalDateTime createdAt = now();
         BigDecimal subtotal = subtotalForNewItems(request.items(), inventories);
         BigDecimal shippingCost = request.shippingCost().setScale(2, RoundingMode.HALF_UP);
         BigDecimal total = subtotal.add(shippingCost).setScale(2, RoundingMode.HALF_UP);
@@ -213,6 +227,9 @@ public class OrderService {
         }
         order.updateStatus(newStatus);
         orderRepository.flush();
+        if (newStatus == OrderStatus.COMPLETED) {
+            refreshFrequentCustomerFlag(order.getUser().getId(), now());
+        }
         return toResponse(getDetailedOrder(id));
     }
 
@@ -248,7 +265,9 @@ public class OrderService {
     private BigDecimal updateDiscount(CustomerOrder order, BigDecimal orderTotal) {
         boolean inTimeWindow = isWithinTimeWindow(order.getCreateDate());
         boolean randomDiscount = inTimeWindow && order.isRandomOrder();
-        boolean frequentCustomer = isFrequentCustomer(order.getUser().getId(), order.getCreateDate());
+        Long userId = order.getUser().getId();
+        boolean frequentCustomer = hasFrequentOrders(userId, order.getCreateDate());
+        refreshFrequentCustomerFlag(userId, now());
 
         BigDecimal percentage = BigDecimal.ZERO;
         DiscountType type = null;
@@ -289,17 +308,28 @@ public class OrderService {
         return amount;
     }
 
-    private boolean isFrequentCustomer(Long userId, LocalDateTime referenceTime) {
+    private boolean hasFrequentOrders(Long userId, LocalDateTime referenceTime) {
         LocalDateTime threeMonthsAgo = referenceTime.minusMonths(3);
         return orderRepository.countByUser_IdAndStatusAndCreateDateGreaterThanEqualAndCreateDateLessThanEqual(
                 userId, OrderStatus.COMPLETED, threeMonthsAgo, referenceTime
         ) >= 5;
     }
 
+    private void refreshFrequentCustomerFlag(Long userId, LocalDateTime referenceTime) {
+        boolean frequent = hasFrequentOrders(userId, referenceTime);
+        customerRepository.findByUser_Id(userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT, "El usuario de la orden no tiene un perfil de cliente."
+                ))
+                .refreshFrequentCustomer(frequent);
+    }
+
     private boolean isWithinTimeWindow(LocalDateTime dateTime) {
-        return timeWindowStart != null && timeWindowEnd != null
-                && !dateTime.isBefore(timeWindowStart)
-                && !dateTime.isAfter(timeWindowEnd);
+        ZonedDateTime localDateTime = dateTime.atZone(businessZone);
+        LocalTime localTime = localDateTime.toLocalTime();
+        return timeWindowDays.contains(localDateTime.getDayOfWeek())
+                && !localTime.isBefore(timeWindowStart)
+                && localTime.isBefore(timeWindowEnd);
     }
 
     private BigDecimal subtotalForNewItems(List<OrderItemRequest> items, Map<Long, Inventory> inventories) {
@@ -432,7 +462,20 @@ public class OrderService {
         );
     }
 
-    private LocalDateTime parseDate(String value) {
-        return value == null || value.isBlank() ? null : LocalDateTime.parse(value.trim());
+    private Set<DayOfWeek> parseDays(String value) {
+        if (value == null || value.isBlank()) {
+            return Set.of();
+        }
+        EnumSet<DayOfWeek> days = EnumSet.noneOf(DayOfWeek.class);
+        Arrays.stream(value.split(","))
+                .map(String::trim)
+                .filter(day -> !day.isEmpty())
+                .map(day -> DayOfWeek.valueOf(day.toUpperCase(Locale.ROOT)))
+                .forEach(days::add);
+        return Set.copyOf(days);
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock.withZone(businessZone));
     }
 }

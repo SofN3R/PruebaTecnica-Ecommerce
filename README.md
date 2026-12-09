@@ -1,6 +1,6 @@
 # Prueba técnica — Servicio de e-commerce
 
-Backend para la prueba técnica de desarrollo. El proyecto se está construyendo paso a paso con Spring Boot y MySQL; el frontend Angular y los módulos de pedidos, descuentos y reportes todavía están pendientes.
+Backend para la prueba técnica de desarrollo. El proyecto se está construyendo paso a paso con Spring Boot y MySQL; el frontend Angular, la auditoría y los reportes todavía están pendientes.
 
 ## Estado actual
 
@@ -17,9 +17,9 @@ Backend para la prueba técnica de desarrollo. El proyecto se está construyendo
 | Angular | Pendiente |
 | CI | GitHub Actions configurado para compilar y ejecutar `clean verify` en push y pull request |
 | CD, Docker y SonarQube | Considerados para etapas posteriores; aún no configurados |
-| Pruebas automatizadas | 20 pruebas unitarias de servicios de producto, variante y categoría pasan; el test de contexto aún no se ha ejecutado |
+| Pruebas automatizadas | 51 pruebas unitarias de producto, variante, categoría, órdenes, usuarios y hash de contraseñas pasan; el test de contexto aún no se ha ejecutado |
 
-La compilación Maven del backend y de las fuentes de prueba terminó correctamente. Las suites unitarias indicadas arriba pasaron; esto no reemplaza pruebas de integración contra MySQL ni el test de contexto de Spring.
+La compilación Maven del backend y de las fuentes de prueba terminó correctamente. Las 51 pruebas unitarias indicadas arriba pasaron; esto no reemplaza pruebas de integración contra MySQL ni el test de contexto de Spring.
 
 ## Alcance de la prueba
 
@@ -87,9 +87,10 @@ El esquema actual contiene las tablas `category`, `product`, `variant`, `invento
 
 ### Pedidos y descuentos acordados
 
-Estas reglas se decidieron para resolver ambigüedades del enunciado; todavía falta implementarlas en el servicio:
+Estas reglas resuelven ambigüedades del enunciado y están implementadas en el servicio:
 
 - Un cliente frecuente es quien completó cinco o más órdenes en los últimos tres meses.
+- El perfil `customer` persiste `frequent_customer`. Se recalcula al crear una orden y al completar una; el backend verifica el conteo de órdenes completadas en los últimos tres meses para decidir el descuento.
 - El descuento del 10 % por ventana de tiempo y el del 50 % por pedido aleatorio no se acumulan entre sí.
 - El descuento adicional del 5 % por cliente frecuente puede sumarse al descuento aplicable del 10 % o del 50 %.
 - Los descuentos se calculan a nivel de orden, no por producto.
@@ -100,7 +101,7 @@ Estas reglas se decidieron para resolver ambigüedades del enunciado; todavía f
 - El 10 % y el 50 % solo se habilitan dentro de la ventana de tiempo configurada. El 50 % requiere además que se haya seleccionado pedido aleatorio; ambos porcentajes base son excluyentes. Si el cliente es frecuente, se agregan cinco puntos porcentuales al porcentaje que corresponda.
 - Al crear una orden se verifica y descuenta el stock de cada variante dentro de la misma transacción. Las filas de inventario se bloquean durante la operación para evitar vender existencias concurrentemente.
 - Una orden inicia como `PENDING`. Solo una orden pendiente puede editarse o cambiar a `COMPLETED`/`CANCELLED`. Cancelar devuelve las cantidades al inventario; una orden completada conserva su historial.
-- El usuario que realiza una orden debe tener rol `CUSTOMER`, un perfil de cliente y estado `ACTIVE`. Los perfiles `CUSTOMER` y `EMPLOYEE` se crean/actualizan junto con el usuario.
+- El usuario que realiza una orden debe tener rol `CUSTOMER`, un perfil de cliente y estado `ACTIVE`. Los perfiles `CUSTOMER` y `EMPLOYEE` se crean/actualizan junto con el usuario. `frequent_customer` se devuelve en el perfil del cliente, pero no se acepta como dato editable en el JSON.
 - El hash de contraseña nunca forma parte de la respuesta de API; se genera con BCrypt. La autenticación HTTP Basic existente todavía usa el usuario de desarrollo generado por Spring Boot, no estas cuentas de negocio.
 
 ### Otras decisiones
@@ -259,11 +260,11 @@ La API queda en `http://localhost:8080`. La base debe estar creada antes de inic
 2. Desarrollar auditoría y reportes exigidos por la prueba.
 3. Conectar las cuentas de negocio con el proceso de autenticación/autorización.
 4. Construir el frontend Angular y conectarlo a la API.
-5. Agregar pruebas unitarias y de integración para órdenes y usuarios, además de análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
+5. Ampliar las pruebas de integración contra MySQL y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
 
-### Configurar la ventana de descuentos
+### Ventana semanal de descuentos
 
-Por defecto, la ventana de tiempo no está habilitada porque el rango depende de las fechas que se definan para la prueba. Configura ambos valores como fecha y hora ISO local (`yyyy-MM-dd'T'HH:mm:ss`) en las variables de entorno `DISCOUNT_TIME_WINDOW_START` y `DISCOUNT_TIME_WINDOW_END`. El 10 % o el 50 % se aplican solo si la fecha de creación de la orden cae dentro de ese intervalo.
+La ventana está configurada para los martes y jueves, entre las 18:00 y las 21:00, hora de Colombia (`America/Bogota`). El descuento se determina usando la fecha y hora local en que se crea la orden. Las 18:00 están incluidas y las 21:00 ya están fuera de la ventana. Los días, horas y zona están en `application.properties` (`app.discounts.days`, `app.discounts.start-time`, `app.discounts.end-time` y `app.discounts.zone`).
 
 ## Integración continua
 

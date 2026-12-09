@@ -28,6 +28,9 @@ public class Customer {
     @Column(length = 255)
     private String address;
 
+    @Column(name = "frequent_customer", nullable = false)
+    private boolean frequentCustomer;
+
     protected Customer() {
     }
 
@@ -35,11 +38,16 @@ public class Customer {
         this.user = user;
         this.city = city;
         this.address = address;
+        this.frequentCustomer = false;
     }
 
     public void update(String city, String address) {
         this.city = city;
         this.address = address;
+    }
+
+    public void refreshFrequentCustomer(boolean frequentCustomer) {
+        this.frequentCustomer = frequentCustomer;
     }
 
     public Long getId() {
@@ -56,5 +64,9 @@ public class Customer {
 
     public String getAddress() {
         return address;
+    }
+
+    public boolean isFrequentCustomer() {
+        return frequentCustomer;
     }
 }
