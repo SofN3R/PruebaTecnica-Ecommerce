@@ -10,14 +10,14 @@ Backend para la prueba técnica de desarrollo. El proyecto se está construyendo
 | Esquema relacional | Definido en `database/schema.sql` |
 | Productos | Endpoints CRUD implementados; el borrado está protegido si existen variantes |
 | Variantes e inventario inicial | CRUD de variantes implementado; SKU autogenerado e inventario ligado a cada variante |
-| Categorías | Modelo y repositorio preparados; falta exponer su gestión REST y cargar datos iniciales |
+| Categorías | CRUD REST implementado; se puede cargar una categoría inicial desde la API |
 | Pedidos, ítems y descuentos | Modelo de datos definido; lógica y endpoints pendientes |
 | Usuarios, clientes, empleados y auditoría | Modelo de datos definido; lógica y endpoints pendientes |
 | Angular | Pendiente |
 | Docker, CI/CD y SonarQube | Considerados para etapas posteriores; aún no configurados |
-| Pruebas automatizadas | Pendientes |
+| Pruebas automatizadas | 20 pruebas unitarias de servicios de producto, variante y categoría pasan; el test de contexto aún no se ha ejecutado |
 
-La última compilación Maven del backend terminó correctamente. Eso confirma compilación, no comportamiento funcional de todos los casos; todavía no se han ejecutado pruebas automatizadas.
+La compilación Maven del backend y de las fuentes de prueba terminó correctamente. Las suites unitarias indicadas arriba pasaron; esto no reemplaza pruebas de integración contra MySQL ni el test de contexto de Spring.
 
 ## Alcance de la prueba
 
@@ -100,6 +100,7 @@ Estas reglas se decidieron para resolver ambigüedades del enunciado; todavía f
 - La creación de un producto también crea su variante predeterminada e inventario inicial dentro de una transacción.
 - El borrado de un producto se bloquea si tiene variantes asociadas. Primero pueden eliminarse sus variantes sin historial de pedidos y después el producto; si alguna variante aparece en una orden, se conserva para proteger ese historial. También queda pendiente decidir si conviene una baja lógica o archivado, independiente de `active`, que se deriva del stock.
 - El borrado de una variante no elimina el producto padre. También elimina su fila de inventario; si era la última variante, el producto permanece con stock cero e `active=false`. No se permite borrar una variante referenciada por `order_item`.
+- Una categoría no se puede eliminar mientras tenga productos asociados, por la relación y la FK restrictiva.
 - La actualización actual usa `PUT` y `UpdateProductRequest`, que representa una actualización completa de los campos editables. No hay endpoint `PATCH` para actualizaciones parciales.
 
 ## Endpoints implementados
@@ -108,6 +109,11 @@ Todos los endpoints están bajo `/api` y requieren autenticación con la configu
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
+| `GET` | `/api/categories` | Lista las categorías |
+| `GET` | `/api/categories/{id}` | Obtiene una categoría |
+| `POST` | `/api/categories` | Crea una categoría con código único |
+| `PUT` | `/api/categories/{id}` | Actualiza código, nombre y descripción |
+| `DELETE` | `/api/categories/{id}` | Elimina la categoría si no tiene productos asociados |
 | `GET` | `/api/products` | Lista productos; permite filtrar con `name`, `brand`, `categoryId` y `active` |
 | `GET` | `/api/products/{id}` | Obtiene un producto y su stock agregado |
 | `POST` | `/api/products` | Crea un producto, su variante predeterminada y su inventario inicial |
