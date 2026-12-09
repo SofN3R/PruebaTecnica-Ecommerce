@@ -27,6 +27,18 @@ public class Category {
     protected Category() {
     }
 
+    public Category(String code, String name, String description) {
+        this.code = code;
+        this.name = name;
+        this.description = description;
+    }
+
+    public void update(String code, String name, String description) {
+        this.code = code;
+        this.name = name;
+        this.description = description;
+    }
+
     public Long getId() {
         return id;
     }

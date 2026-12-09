@@ -6,8 +6,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface InventoryRepository extends JpaRepository<Inventory, Long> {
+
+    Optional<Inventory> findByVariant_Id(Long variantId);
 
     @Query("""
             select v.product.id as productId, sum(i.stock) as availableStock

@@ -1,7 +1,8 @@
 package ecommerce.pruebaTecnicaTGS.controller;
 
-import ecommerce.pruebaTecnicaTGS.dto.product.ProductRequest;
+import ecommerce.pruebaTecnicaTGS.dto.product.UpdateProductRequest;
 import ecommerce.pruebaTecnicaTGS.dto.product.ProductResponse;
+import ecommerce.pruebaTecnicaTGS.dto.product.CreateProductRequest;
 import ecommerce.pruebaTecnicaTGS.service.ProductService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -44,13 +45,13 @@ public class ProductController {
     }
 
     @PostMapping
-    public ResponseEntity<ProductResponse> create(@Valid @RequestBody ProductRequest request) {
+    public ResponseEntity<ProductResponse> create(@Valid @RequestBody CreateProductRequest request) {
         ProductResponse created = productService.create(request);
         return ResponseEntity.created(URI.create("/api/products/" + created.id())).body(created);
     }
 
     @PutMapping("/{id}")
-    public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request) {
+    public ProductResponse update(@PathVariable Long id, @Valid @RequestBody UpdateProductRequest request) {
         return productService.update(id, request);
     }
 

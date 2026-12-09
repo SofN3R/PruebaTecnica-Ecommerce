@@ -1,9 +1,12 @@
 package ecommerce.pruebaTecnicaTGS.service;
 
-import ecommerce.pruebaTecnicaTGS.dto.product.ProductRequest;
+import ecommerce.pruebaTecnicaTGS.dto.product.UpdateProductRequest;
 import ecommerce.pruebaTecnicaTGS.dto.product.ProductResponse;
+import ecommerce.pruebaTecnicaTGS.dto.product.CreateProductRequest;
 import ecommerce.pruebaTecnicaTGS.model.Category;
+import ecommerce.pruebaTecnicaTGS.model.Inventory;
 import ecommerce.pruebaTecnicaTGS.model.Product;
+import ecommerce.pruebaTecnicaTGS.model.Variant;
 import ecommerce.pruebaTecnicaTGS.repository.CategoryRepository;
 import ecommerce.pruebaTecnicaTGS.repository.InventoryRepository;
 import ecommerce.pruebaTecnicaTGS.repository.ProductRepository;
@@ -59,7 +62,7 @@ public class ProductService {
         return toResponse(product, stock);
     }
 
-    public ProductResponse create(ProductRequest request) {
+    public ProductResponse create(CreateProductRequest request) {
         Category category = getCategory(request.categoryId());
         Product product = new Product(
                 request.name().trim(), category, normalize(request.brand()),
@@ -67,10 +70,16 @@ public class ProductService {
         );
 
         Product savedProduct = productRepository.saveAndFlush(product);
-        return toResponse(savedProduct, 0L);
+        Variant defaultVariant = variantRepository.saveAndFlush(
+                new Variant(savedProduct, SkuGenerator.defaultVariantSku(savedProduct.getId()), "DEFAULT", null, null)
+        );
+        inventoryRepository.saveAndFlush(new Inventory(defaultVariant, request.initialStock()));
+
+        long stock = loadStock(List.of(savedProduct)).getOrDefault(savedProduct.getId(), 0L);
+        return toResponse(savedProduct, stock);
     }
 
-    public ProductResponse update(Long id, ProductRequest request) {
+    public ProductResponse update(Long id, UpdateProductRequest request) {
         Product product = getProduct(id);
         Category category = getCategory(request.categoryId());
         product.update(

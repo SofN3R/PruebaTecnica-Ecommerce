@@ -41,6 +41,14 @@ public class Variant {
     protected Variant() {
     }
 
+    public Variant(Product product, String sku, String type, String color, String size) {
+        this.product = product;
+        this.sku = sku;
+        this.type = type;
+        this.color = color;
+        this.size = size;
+    }
+
     public Long getId() {
         return id;
     }
@@ -51,5 +59,31 @@ public class Variant {
 
     public String getSku() {
         return sku;
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public String getColor() {
+        return color;
+    }
+
+    public String getSize() {
+        return size;
+    }
+
+    public void updateSku(String sku) {
+        this.sku = sku;
+    }
+
+    public void updateAttributes(String type, String color, String size) {
+        this.type = type;
+        this.color = color;
+        this.size = size;
+    }
+
+    public void setInventory(Inventory inventory) {
+        this.inventory = inventory;
     }
 }
