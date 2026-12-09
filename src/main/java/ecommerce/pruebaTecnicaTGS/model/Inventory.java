@@ -36,6 +36,7 @@ public class Inventory {
     public Inventory(Variant variant, Integer stock) {
         this.variant = variant;
         this.stock = stock;
+        variant.setInventory(this);
     }
 
     public Long getId() {

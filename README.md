@@ -9,7 +9,7 @@ Backend para la prueba técnica de desarrollo. El proyecto se está construyendo
 | Proyecto Spring Boot y conexión local a MySQL | Preparado y en ejecución local |
 | Esquema relacional | Definido en `database/schema.sql` |
 | Productos | Endpoints CRUD implementados; el borrado está protegido si existen variantes |
-| Variantes e inventario inicial | Creación implementada, con SKU autogenerado |
+| Variantes e inventario inicial | CRUD de variantes implementado; SKU autogenerado e inventario ligado a cada variante |
 | Categorías | Modelo y repositorio preparados; falta exponer su gestión REST y cargar datos iniciales |
 | Pedidos, ítems y descuentos | Modelo de datos definido; lógica y endpoints pendientes |
 | Usuarios, clientes, empleados y auditoría | Modelo de datos definido; lógica y endpoints pendientes |
@@ -98,7 +98,8 @@ Estas reglas se decidieron para resolver ambigüedades del enunciado; todavía f
 - Se eligió MVC por capas para mantener el proyecto fácil de entender: `controller` recibe peticiones, `service` aplica reglas, `repository` persiste y `model` representa las entidades. No se está introduciendo una arquitectura hexagonal completa.
 - Los controladores están separados por recurso. Por eso las variantes tienen `VariantController` y `VariantService`, aunque su ruta esté anidada bajo productos.
 - La creación de un producto también crea su variante predeterminada e inventario inicial dentro de una transacción.
-- El borrado de un producto se bloquea si tiene variantes asociadas, para conservar referencias e historial. Como el flujo de creación siempre agrega una variante predeterminada, actualmente no es posible borrar mediante la API un producto creado normalmente. Está pendiente decidir una baja lógica o archivado; esto debe ser independiente de `active`, que se deriva del stock.
+- El borrado de un producto se bloquea si tiene variantes asociadas. Primero pueden eliminarse sus variantes sin historial de pedidos y después el producto; si alguna variante aparece en una orden, se conserva para proteger ese historial. También queda pendiente decidir si conviene una baja lógica o archivado, independiente de `active`, que se deriva del stock.
+- El borrado de una variante no elimina el producto padre. También elimina su fila de inventario; si era la última variante, el producto permanece con stock cero e `active=false`. No se permite borrar una variante referenciada por `order_item`.
 - La actualización actual usa `PUT` y `UpdateProductRequest`, que representa una actualización completa de los campos editables. No hay endpoint `PATCH` para actualizaciones parciales.
 
 ## Endpoints implementados
@@ -113,6 +114,10 @@ Todos los endpoints están bajo `/api` y requieren autenticación con la configu
 | `PUT` | `/api/products/{id}` | Actualiza todos los campos editables del producto |
 | `DELETE` | `/api/products/{id}` | Elimina el producto si no tiene variantes; si tiene, responde conflicto |
 | `POST` | `/api/products/{productId}/variants` | Crea una variante adicional y su inventario inicial |
+| `GET` | `/api/products/{productId}/variants` | Lista las variantes con su SKU y stock |
+| `GET` | `/api/products/{productId}/variants/{variantId}` | Obtiene una variante perteneciente a ese producto |
+| `PUT` | `/api/products/{productId}/variants/{variantId}` | Actualiza los atributos descriptivos de una variante; conserva SKU y stock |
+| `DELETE` | `/api/products/{productId}/variants/{variantId}` | Elimina variante e inventario; responde conflicto si existe en pedidos |
 
 ### Crear un producto
 
@@ -141,6 +146,8 @@ Todos los endpoints están bajo `/api` y requieren autenticación con la configu
 ```
 
 La respuesta de creación de variante incluye el SKU generado.
+
+La actualización de variante recibe los atributos `type`, `color` y `size`. No cambia su SKU ni la cantidad en inventario; el stock se administra por separado.
 
 ## Configuración local
 

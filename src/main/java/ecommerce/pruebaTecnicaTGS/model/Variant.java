@@ -76,4 +76,14 @@ public class Variant {
     public void updateSku(String sku) {
         this.sku = sku;
     }
+
+    public void updateAttributes(String type, String color, String size) {
+        this.type = type;
+        this.color = color;
+        this.size = size;
+    }
+
+    public void setInventory(Inventory inventory) {
+        this.inventory = inventory;
+    }
 }
