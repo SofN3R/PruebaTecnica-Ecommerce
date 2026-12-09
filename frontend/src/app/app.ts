@@ -1,4 +1,4 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { CurrencyPipe, DatePipe, JsonPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -7,16 +7,23 @@ import { ApiService } from './api.service';
 import {
   CategoryRequest,
   CategoryResponse,
+  AuditLogResponse,
+  ActiveProductReportResponse,
   CartItem,
+  CreateOrderItemRequest,
   CreateOrderRequest,
   CreateUserRequest,
   CreateVariantRequest,
+  FrequentCustomerReportResponse,
   InventoryRow,
   LoginResponse,
+  OrderStatus,
   OrderResponse,
   ProductRequest,
   ProductResponse,
   UpdateUserRequest,
+  TopSellingProductReportResponse,
+  UpdateOrderRequest,
   UserResponse,
   UserRole,
   UserStatus,
@@ -24,12 +31,15 @@ import {
   VariantResponse,
 } from './api.models';
 
-type AppSection = 'shop' | 'profile' | 'my-orders' | 'users' | 'products' | 'inventory' | 'variants' | 'categories';
+type AppSection = 'shop' | 'profile' | 'my-orders' | 'admin-orders' | 'users' | 'products' | 'inventory' | 'variants' | 'categories' | 'reports' | 'audit';
+type ProductSort = 'featured' | 'price-asc' | 'price-desc' | 'name-asc';
+type AdminOrderItemDraft = { variantId: number | null; quantity: number };
+type AdminOrderVariantOption = VariantResponse & { productName: string };
 type Notice = { kind: 'success' | 'error' | 'info'; text: string };
 
 @Component({
   selector: 'app-root',
-  imports: [ReactiveFormsModule, CurrencyPipe, DatePipe],
+  imports: [ReactiveFormsModule, CurrencyPipe, DatePipe, JsonPipe],
   templateUrl: './app.html',
 })
 export class App implements OnInit, OnDestroy {
@@ -50,13 +60,31 @@ export class App implements OnInit, OnDestroy {
   readonly notice = signal<Notice | null>(null);
   readonly loading = signal(false);
   readonly searchTerm = signal('');
+  readonly selectedShopCategory = signal<number | null>(null);
+  readonly minimumPrice = signal<number | null>(null);
+  readonly maximumPrice = signal<number | null>(null);
+  readonly productSort = signal<ProductSort>('featured');
   readonly products = signal<ProductResponse[]>([]);
   readonly storeVariants = signal<Record<number, VariantResponse[]>>({});
   readonly cart = signal<CartItem[]>([]);
   readonly orderConfirmation = signal<OrderResponse | null>(null);
   readonly orders = signal<OrderResponse[]>([]);
+  readonly adminOrders = signal<OrderResponse[]>([]);
   readonly selectedOrder = signal<OrderResponse | null>(null);
   readonly selectedOrderId = signal<number | null>(null);
+  readonly selectedAdminOrder = signal<OrderResponse | null>(null);
+  readonly editingAdminOrderId = signal<number | null>(null);
+  readonly adminOrderListLoading = signal(false);
+  readonly adminOrderDetailLoading = signal(false);
+  readonly adminOrderResourcesLoading = signal(false);
+  readonly adminOrderSaving = signal(false);
+  readonly adminOrderStatusFilter = signal<OrderStatus | ''>('');
+  readonly adminOrderUserFilter = signal<number | null>(null);
+  readonly adminOrderCustomerId = signal<number | null>(null);
+  readonly adminOrderRandom = signal(false);
+  readonly adminOrderShipping = signal<number | null>(2000);
+  readonly adminOrderItems = signal<AdminOrderItemDraft[]>([{ variantId: null, quantity: 1 }]);
+  readonly orderVariantOptions = signal<AdminOrderVariantOption[]>([]);
   readonly orderDetailsLoading = signal(false);
   readonly frequentOrdersInLastThreeMonths = signal<number | null>(null);
   readonly frequentStatusLoading = signal(false);
@@ -67,6 +95,15 @@ export class App implements OnInit, OnDestroy {
   readonly randomDiscountPercent = computed(() => (this.isPromotionActive() ? 50 : 0) + (this.isFrequentCustomer() ? 5 : 0));
   readonly categories = signal<CategoryResponse[]>([]);
   readonly users = signal<UserResponse[]>([]);
+  readonly adminCustomers = computed(() => this.users().filter(
+    (user) => user.role === 'CUSTOMER' && user.status === 'ACTIVE',
+  ));
+  readonly auditLogs = signal<AuditLogResponse[]>([]);
+  readonly activeProductsReport = signal<ActiveProductReportResponse[]>([]);
+  readonly topSellingProductsReport = signal<TopSellingProductReportResponse[]>([]);
+  readonly frequentCustomersReport = signal<FrequentCustomerReportResponse[]>([]);
+  readonly reportsLoading = signal(false);
+  readonly reportsGenerated = signal(false);
   readonly variants = signal<VariantResponse[]>([]);
   readonly inventoryRows = signal<InventoryRow[]>([]);
   readonly selectedProductId = signal<number | null>(null);
@@ -80,12 +117,49 @@ export class App implements OnInit, OnDestroy {
   ));
   readonly cartTotalBeforeDiscount = computed(() => this.cartSubtotal() + this.shippingCost);
 
+  readonly shopCategories = computed(() => {
+    const categories = new Map<number, string>();
+    this.products().forEach((product) => categories.set(product.categoryId, product.categoryName));
+    return [...categories.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((first, second) => first.name.localeCompare(second.name, 'es-CO'));
+  });
+  readonly priceRangeInvalid = computed(() =>
+    this.minimumPrice() !== null && this.maximumPrice() !== null
+      && this.minimumPrice()! > this.maximumPrice()!,
+  );
+  readonly hasShopFilters = computed(() =>
+    this.searchTerm().trim().length > 0
+      || this.selectedShopCategory() !== null
+      || this.minimumPrice() !== null
+      || this.maximumPrice() !== null
+      || this.productSort() !== 'featured',
+  );
   readonly shopProducts = computed(() => {
+    if (this.priceRangeInvalid()) return [];
     const term = this.searchTerm().trim().toLocaleLowerCase();
-    if (!term) return this.products();
-    return this.products().filter((product) =>
-      `${product.name} ${product.brand ?? ''} ${product.categoryName}`.toLocaleLowerCase().includes(term),
-    );
+    const categoryId = this.selectedShopCategory();
+    const minimum = this.minimumPrice();
+    const maximum = this.maximumPrice();
+    const filtered = this.products().filter((product) => {
+      const matchesText = !term
+        || `${product.name} ${product.brand ?? ''} ${product.categoryName}`.toLocaleLowerCase().includes(term);
+      const matchesCategory = categoryId === null || product.categoryId === categoryId;
+      const matchesMinimum = minimum === null || product.price >= minimum;
+      const matchesMaximum = maximum === null || product.price <= maximum;
+      return matchesText && matchesCategory && matchesMinimum && matchesMaximum;
+    });
+
+    switch (this.productSort()) {
+      case 'price-asc':
+        return filtered.sort((first, second) => first.price - second.price);
+      case 'price-desc':
+        return filtered.sort((first, second) => second.price - first.price);
+      case 'name-asc':
+        return filtered.sort((first, second) => first.name.localeCompare(second.name, 'es-CO'));
+      default:
+        return filtered;
+    }
   });
 
   readonly loginForm = new FormGroup({
@@ -185,15 +259,20 @@ export class App implements OnInit, OnDestroy {
     this.cart.set([]);
     this.orderConfirmation.set(null);
     this.orders.set([]);
+    this.adminOrders.set([]);
     this.selectedOrder.set(null);
     this.selectedOrderId.set(null);
+    this.selectedAdminOrder.set(null);
+    this.editingAdminOrderId.set(null);
+    this.adminOrderItems.set([{ variantId: null, quantity: 1 }]);
+    this.orderVariantOptions.set([]);
     this.frequentOrdersInLastThreeMonths.set(null);
     this.frequentStatusLoading.set(false);
     this.notice.set(null);
   }
 
   goTo(section: AppSection): void {
-    const employeeSections: AppSection[] = ['users', 'products', 'inventory', 'variants', 'categories'];
+    const employeeSections: AppSection[] = ['admin-orders', 'users', 'products', 'inventory', 'variants', 'categories', 'reports', 'audit'];
     if (employeeSections.includes(section) && this.user()?.role !== 'EMPLOYEE') {
       this.activeSection.set('shop');
       return;
@@ -211,6 +290,10 @@ export class App implements OnInit, OnDestroy {
         this.loadMyOrders();
         this.loadFrequentCustomerStatus();
         break;
+      case 'admin-orders':
+        this.loadAdminOrders();
+        this.loadAdminOrderResources();
+        break;
       case 'users':
         this.loadUsers();
         break;
@@ -227,19 +310,54 @@ export class App implements OnInit, OnDestroy {
       case 'categories':
         this.loadCategories();
         break;
+      case 'audit':
+        this.loadAuditLogs();
+        break;
+      case 'reports':
+        this.loadReports();
+        break;
     }
   }
 
   sectionTitle(): string {
     const titles: Record<AppSection, string> = {
-      shop: 'Tienda', profile: 'Mi perfil', 'my-orders': 'Mis pedidos', users: 'Usuarios', products: 'Productos', inventory: 'Inventario',
+      shop: 'Tienda', profile: 'Mi perfil', 'my-orders': 'Mis pedidos', 'admin-orders': 'Pedidos', users: 'Usuarios', products: 'Productos', inventory: 'Inventario',
       variants: 'Variantes', categories: 'Categorías',
+      audit: 'Auditoría',
+      reports: 'Reportes',
     };
     return titles[this.activeSection()];
   }
 
   setSearch(event: Event): void {
     this.searchTerm.set((event.target as HTMLInputElement).value);
+  }
+
+  setShopCategory(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.selectedShopCategory.set(value ? Number(value) : null);
+  }
+
+  setMinimumPrice(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.minimumPrice.set(value === '' ? null : Math.max(0, Number(value)));
+  }
+
+  setMaximumPrice(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.maximumPrice.set(value === '' ? null : Math.max(0, Number(value)));
+  }
+
+  setProductSort(event: Event): void {
+    this.productSort.set((event.target as HTMLSelectElement).value as ProductSort);
+  }
+
+  clearShopFilters(): void {
+    this.searchTerm.set('');
+    this.selectedShopCategory.set(null);
+    this.minimumPrice.set(null);
+    this.maximumPrice.set(null);
+    this.productSort.set('featured');
   }
 
   productImage(product: ProductResponse): string | null {
@@ -264,6 +382,252 @@ export class App implements OnInit, OnDestroy {
         this.showError(error, 'No se pudieron cargar tus pedidos.');
       },
     });
+  }
+
+  loadAdminOrders(): void {
+    this.adminOrderListLoading.set(true);
+    const status = this.adminOrderStatusFilter();
+    const userId = this.adminOrderUserFilter();
+    this.api.orders(userId ?? undefined, status || undefined).subscribe({
+      next: (orders) => {
+        this.adminOrders.set(orders);
+        this.adminOrderListLoading.set(false);
+        const selectedId = this.selectedAdminOrder()?.id;
+        if (selectedId !== undefined && !orders.some((order) => order.id === selectedId)) {
+          this.selectedAdminOrder.set(null);
+          this.editingAdminOrderId.set(null);
+        }
+      },
+      error: (error: unknown) => {
+        this.adminOrderListLoading.set(false);
+        this.showError(error, 'No se pudieron cargar los pedidos.');
+      },
+    });
+  }
+
+  loadAdminOrderResources(): void {
+    this.adminOrderResourcesLoading.set(true);
+    forkJoin({ users: this.api.users(), products: this.api.products() }).pipe(
+      switchMap(({ users, products }) => {
+        this.users.set(users);
+        if (products.length === 0) return of({ products, variants: [] as VariantResponse[][] });
+        return forkJoin(products.map((product) => this.api.variants(product.id))).pipe(
+          map((variants) => ({ products, variants })),
+        );
+      }),
+    ).subscribe({
+      next: ({ products, variants }) => {
+        this.orderVariantOptions.set(products.flatMap((product, index) =>
+          (variants[index] ?? []).map((variant) => ({ ...variant, productName: product.name })),
+        ));
+        this.adminOrderResourcesLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.adminOrderResourcesLoading.set(false);
+        this.showError(error, 'No se pudieron cargar los clientes y variantes para pedidos.');
+      },
+    });
+  }
+
+  setAdminOrderStatusFilter(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.adminOrderStatusFilter.set(value as OrderStatus | '');
+    this.loadAdminOrders();
+  }
+
+  setAdminOrderUserFilter(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.adminOrderUserFilter.set(value ? Number(value) : null);
+    this.loadAdminOrders();
+  }
+
+  selectAdminOrder(orderId: number): void {
+    this.editingAdminOrderId.set(null);
+    this.adminOrderDetailLoading.set(true);
+    this.selectedAdminOrder.set(null);
+    this.api.order(orderId).subscribe({
+      next: (order) => {
+        this.selectedAdminOrder.set(order);
+        this.adminOrderDetailLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.adminOrderDetailLoading.set(false);
+        this.showError(error, 'No se pudo cargar el detalle del pedido.');
+      },
+    });
+  }
+
+  startEditingAdminOrder(): void {
+    const order = this.selectedAdminOrder();
+    if (!order || order.status !== 'PENDING') return;
+    this.editingAdminOrderId.set(order.id);
+    this.adminOrderCustomerId.set(order.userId);
+    this.adminOrderRandom.set(order.randomOrder);
+    this.adminOrderShipping.set(order.shippingCost);
+    this.adminOrderItems.set(order.items.map((item) => ({
+      variantId: item.variantId,
+      quantity: item.quantity,
+    })));
+  }
+
+  cancelAdminOrderEdit(): void {
+    this.editingAdminOrderId.set(null);
+    this.resetAdminOrderDraft();
+  }
+
+  setAdminOrderCustomer(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.adminOrderCustomerId.set(value ? Number(value) : null);
+  }
+
+  setAdminOrderRandom(event: Event): void {
+    this.adminOrderRandom.set((event.target as HTMLInputElement).checked);
+  }
+
+  setAdminOrderShipping(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.adminOrderShipping.set(value === '' ? null : Number(value));
+  }
+
+  addAdminOrderItem(): void {
+    this.adminOrderItems.update((items) => [...items, { variantId: null, quantity: 1 }]);
+  }
+
+  removeAdminOrderItem(index: number): void {
+    this.adminOrderItems.update((items) => items.length > 1 ? items.filter((_, itemIndex) => itemIndex !== index) : items);
+  }
+
+  setAdminOrderItemVariant(index: number, event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+    this.adminOrderItems.update((items) => items.map((item, itemIndex) =>
+      itemIndex === index ? { ...item, variantId: value ? Number(value) : null } : item,
+    ));
+  }
+
+  setAdminOrderItemQuantity(index: number, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    const quantity = value === '' ? 0 : Number(value);
+    this.adminOrderItems.update((items) => items.map((item, itemIndex) =>
+      itemIndex === index ? { ...item, quantity } : item,
+    ));
+  }
+
+  isCurrentAdminOrderVariant(variantId: number): boolean {
+    return this.editingAdminOrderId() !== null
+      && (this.selectedAdminOrder()?.items.some((item) => item.variantId === variantId) ?? false);
+  }
+
+  submitAdminOrder(): void {
+    const editingId = this.editingAdminOrderId();
+    const randomOrder = this.adminOrderRandom();
+    const customerId = this.adminOrderCustomerId();
+    const shippingCost = this.adminOrderShipping();
+    if (editingId === null && customerId === null) {
+      this.setNotice('error', 'Selecciona el cliente para el pedido.');
+      return;
+    }
+    if (shippingCost === null || !Number.isFinite(shippingCost) || shippingCost < 0) {
+      this.setNotice('error', 'El costo de envío debe ser un valor igual o mayor que cero.');
+      return;
+    }
+
+    const requiresItems = editingId !== null || !randomOrder;
+    let items: CreateOrderItemRequest[] = [];
+    if (requiresItems) {
+      const draftItems = this.adminOrderItems();
+      if (draftItems.length === 0 || draftItems.some((item) => item.variantId === null || !Number.isInteger(item.quantity) || item.quantity < 1)) {
+        this.setNotice('error', 'Selecciona una variante y una cantidad válida para cada ítem.');
+        return;
+      }
+      items = draftItems.map((item) => ({ variantId: item.variantId!, quantity: item.quantity }));
+      if (new Set(items.map((item) => item.variantId)).size !== items.length) {
+        this.setNotice('error', 'Cada variante debe aparecer una sola vez; ajusta su cantidad en la misma fila.');
+        return;
+      }
+    }
+
+    this.adminOrderSaving.set(true);
+    this.notice.set(null);
+    if (editingId !== null) {
+      const request: UpdateOrderRequest = { randomOrder, shippingCost, items };
+      this.api.updateOrder(editingId, request).subscribe({
+        next: (order) => {
+          this.adminOrderSaving.set(false);
+          this.selectedAdminOrder.set(order);
+          this.editingAdminOrderId.set(null);
+          this.resetAdminOrderDraft();
+          this.setNotice('success', `Pedido ${order.orderNumber} actualizado.`);
+          this.loadAdminOrders();
+        },
+        error: (error: unknown) => {
+          this.adminOrderSaving.set(false);
+          this.showError(error, 'No se pudo actualizar el pedido. Verifica el stock y que siga pendiente.');
+        },
+      });
+      return;
+    }
+
+    const request: CreateOrderRequest = {
+      userId: customerId!,
+      randomOrder,
+      shippingCost,
+      ...(randomOrder ? {} : { items }),
+    };
+    this.api.createOrder(request).subscribe({
+      next: (order) => {
+        this.adminOrderSaving.set(false);
+        this.selectedAdminOrder.set(order);
+        this.resetAdminOrderDraft();
+        this.setNotice('success', `Pedido ${order.orderNumber} creado para ${order.customerName}.`);
+        this.loadAdminOrders();
+      },
+      error: (error: unknown) => {
+        this.adminOrderSaving.set(false);
+        this.showError(error, 'No se pudo crear el pedido. Verifica el cliente y el stock de las variantes.');
+      },
+    });
+  }
+
+  completeAdminOrder(orderId: number): void {
+    this.adminOrderSaving.set(true);
+    this.api.updateOrderStatus(orderId, 'COMPLETED').subscribe({
+      next: (order) => {
+        this.adminOrderSaving.set(false);
+        this.selectedAdminOrder.set(order);
+        this.setNotice('success', `Pedido ${order.orderNumber} marcado como completado.`);
+        this.loadAdminOrders();
+      },
+      error: (error: unknown) => {
+        this.adminOrderSaving.set(false);
+        this.showError(error, 'No se pudo completar el pedido.');
+      },
+    });
+  }
+
+  cancelAdminOrder(order: OrderResponse): void {
+    if (!window.confirm(`¿Cancelar el pedido ${order.orderNumber}? Se devolverán las unidades al inventario.`)) return;
+    this.adminOrderSaving.set(true);
+    this.api.cancelOrder(order.id).subscribe({
+      next: () => {
+        this.adminOrderSaving.set(false);
+        this.selectedAdminOrder.set({ ...order, status: 'CANCELLED' });
+        this.editingAdminOrderId.set(null);
+        this.resetAdminOrderDraft();
+        this.setNotice('success', `Pedido ${order.orderNumber} cancelado y stock restituido.`);
+        this.loadAdminOrders();
+      },
+      error: (error: unknown) => {
+        this.adminOrderSaving.set(false);
+        this.showError(error, 'No se pudo cancelar el pedido.');
+      },
+    });
+  }
+
+  private resetAdminOrderDraft(): void {
+    this.adminOrderCustomerId.set(null);
+    this.adminOrderRandom.set(false);
+    this.adminOrderShipping.set(2000);
+    this.adminOrderItems.set([{ variantId: null, quantity: 1 }]);
   }
 
   loadFrequentCustomerStatus(): void {
@@ -513,6 +877,42 @@ export class App implements OnInit, OnDestroy {
       error: (error: unknown) => {
         this.loading.set(false);
         this.showError(error, 'No se pudieron cargar los usuarios.');
+      },
+    });
+  }
+
+  loadAuditLogs(): void {
+    this.loading.set(true);
+    this.api.auditLogs().subscribe({
+      next: (logs) => {
+        this.auditLogs.set(logs);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.loading.set(false);
+        this.showError(error, 'No se pudo cargar el historial de auditoría.');
+      },
+    });
+  }
+
+  loadReports(): void {
+    this.reportsLoading.set(true);
+    this.notice.set(null);
+    forkJoin({
+      activeProducts: this.api.activeProductsReport(),
+      topSellingProducts: this.api.topSellingProductsReport(),
+      frequentCustomers: this.api.frequentCustomersReport(),
+    }).subscribe({
+      next: (reports) => {
+        this.activeProductsReport.set(reports.activeProducts);
+        this.topSellingProductsReport.set(reports.topSellingProducts);
+        this.frequentCustomersReport.set(reports.frequentCustomers);
+        this.reportsGenerated.set(true);
+        this.reportsLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.reportsLoading.set(false);
+        this.showError(error, 'No se pudieron generar los reportes.');
       },
     });
   }

@@ -40,9 +40,12 @@
           <div class="side-label admin-label">ADMINISTRACIÓN</div>
           <button class="nav-item" [class.selected]="activeSection() === 'users'" (click)="goTo('users')"><span>♙</span>Usuarios</button>
           <button class="nav-item" [class.selected]="activeSection() === 'products'" (click)="goTo('products')"><span>▧</span>Productos</button>
+          <button class="nav-item" [class.selected]="activeSection() === 'admin-orders'" (click)="goTo('admin-orders')"><span>▣</span>Pedidos</button>
           <button class="nav-item" [class.selected]="activeSection() === 'inventory'" (click)="goTo('inventory')"><span>▤</span>Inventario</button>
           <button class="nav-item" [class.selected]="activeSection() === 'variants'" (click)="goTo('variants')"><span>◇</span>Variantes</button>
           <button class="nav-item" [class.selected]="activeSection() === 'categories'" (click)="goTo('categories')"><span>▦</span>Categorías</button>
+          <button class="nav-item" [class.selected]="activeSection() === 'reports'" (click)="goTo('reports')"><span>▥</span>Reportes</button>
+          <button class="nav-item" [class.selected]="activeSection() === 'audit'" (click)="goTo('audit')"><span>▤</span>Auditoría</button>
         }
       </nav>
       <div class="sidebar-bottom"><div class="avatar">{{ user()!.firstName.charAt(0) }}{{ user()!.lastName.charAt(0) }}</div><div class="sidebar-user"><strong>{{ user()!.firstName }} {{ user()!.lastName }}</strong><span>{{ roleLabel(user()!.role) }}</span></div></div>
@@ -66,9 +69,19 @@
           </section>
           <section class="promotion-banner"><span class="promotion-star">✦</span><div><strong>Promoción de la semana</strong><p>Miércoles y jueves, de 5:00 p. m. a antes de 8:00 p. m. (hora de Colombia): 10% de descuento en pedido normal y 50% en pedido aleatorio.</p></div><span class="promotion-hours">17:00–20:00 · COT</span></section>
           <section class="catalog-section">
-            <div class="section-heading"><div><p class="eyebrow">CATÁLOGO</p><h2>Productos destacados</h2></div><label class="search-box"><span>⌕</span><input type="search" placeholder="Buscar productos…" (input)="setSearch($event)"></label></div>
+            <div class="section-heading"><div><p class="eyebrow">CATÁLOGO</p><h2>Productos destacados</h2></div></div>
+            <div class="catalog-filter-row">
+              <label class="catalog-control catalog-search">Buscar<input type="search" placeholder="Producto, marca o categoría" [value]="searchTerm()" (input)="setSearch($event)"></label>
+              <label class="catalog-control">Categoría<select [value]="selectedShopCategory() ?? ''" (change)="setShopCategory($event)"><option value="">Todas</option>@for (category of shopCategories(); track category.id) { <option [value]="category.id">{{ category.name }}</option> }</select></label>
+              <label class="catalog-control">Precio mínimo<input type="number" min="0" step="500" placeholder="COP" [value]="minimumPrice() ?? ''" (input)="setMinimumPrice($event)"></label>
+              <label class="catalog-control">Precio máximo<input type="number" min="0" step="500" placeholder="COP" [value]="maximumPrice() ?? ''" (input)="setMaximumPrice($event)"></label>
+              <label class="catalog-control catalog-sort">Ordenar<select [value]="productSort()" (change)="setProductSort($event)"><option value="featured">Recomendados</option><option value="price-asc">Menor precio</option><option value="price-desc">Mayor precio</option><option value="name-asc">Nombre A–Z</option></select></label>
+              <button class="text-button clear-filters" type="button" (click)="clearShopFilters()" [disabled]="!hasShopFilters()">Limpiar filtros</button>
+            </div>
+            <div class="catalog-result-count">{{ shopProducts().length }} productos</div>
             @if (loading()) { <div class="loading-line">Cargando productos…</div> }
-            @if (!loading() && shopProducts().length === 0) { <div class="empty-state"><div class="empty-icon">▧</div><h3>No encontramos productos</h3><p>Prueba otra búsqueda o vuelve más tarde.</p></div> }
+            @if (!loading() && priceRangeInvalid()) { <div class="notice info">El precio mínimo no puede ser mayor que el precio máximo.</div> }
+            @else if (!loading() && shopProducts().length === 0) { <div class="empty-state"><div class="empty-icon">▧</div><h3>No encontramos productos</h3><p>Prueba otros filtros o límpialos para volver a ver el catálogo.</p></div> }
             <div class="product-grid">
               @for (product of shopProducts(); track product.id) {
                 <article class="product-card">
@@ -124,6 +137,13 @@
               </div>
             </section>
           </section>
+          <section class="project-tech-card" aria-labelledby="project-tech-title">
+            <div class="tech-card-heading"><span class="tech-card-icon" aria-hidden="true">✦</span><div><p class="eyebrow">PROYECTO DE SOFTWARE</p><h2 id="project-tech-title">Tecnología y desarrollo</h2></div></div>
+            <p class="tech-card-description">E-commerce construido con Java 21, Spring Boot, Angular y TypeScript. El proyecto aplica control de versiones con Git, ramas de funcionalidad y pull requests, y pruebas unitarias para sus módulos principales.</p>
+            <div class="tech-card-tags"><span>Java 21</span><span>Spring Boot</span><span>Angular + TypeScript</span><span>Git · ramas y PR</span><span>CI · GitHub Actions</span><span>Pruebas unitarias</span><span>Docker · previsto</span><span>Documentación técnica</span></div>
+            <p class="tech-card-note">La integración continua está configurada con GitHub Actions; el despliegue continuo y Docker quedan previstos para una siguiente etapa.</p>
+            <div class="tech-card-author"><strong>Sofia Neira</strong><span>Ingeniera de Software</span></div>
+          </section>
         }
 
         @if (activeSection() === 'profile') {
@@ -165,6 +185,67 @@
                   </div>
                 }
               </div>
+            }
+          </section>
+        }
+
+        @if (activeSection() === 'admin-orders') {
+          <section class="admin-page">
+            <div class="section-heading admin-heading">
+              <div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Pedidos</h1><p class="muted">Consulta y gestiona los pedidos de todos los clientes.</p></div>
+              <button class="button secondary" type="button" (click)="loadAdminOrders()" [disabled]="adminOrderListLoading()">↻ Actualizar lista</button>
+            </div>
+
+            <div class="admin-orders-layout">
+              <form class="panel form-panel admin-order-form" (ngSubmit)="submitAdminOrder()">
+                <div class="panel-title"><h2>{{ editingAdminOrderId() === null ? 'Crear pedido' : 'Editar pedido pendiente' }}</h2>@if (editingAdminOrderId() !== null) { <button class="text-button" type="button" (click)="cancelAdminOrderEdit()">Cancelar edición</button> }</div>
+                @if (editingAdminOrderId() === null) {
+                  <label>Cliente<select [value]="adminOrderCustomerId() ?? ''" (change)="setAdminOrderCustomer($event)" required [disabled]="adminOrderResourcesLoading()"><option value="">Selecciona un cliente</option>@for (customer of adminCustomers(); track customer.id) { <option [value]="customer.id">{{ customer.firstName }} {{ customer.lastName }} · {{ customer.numberIdentification }}</option> }</select></label>
+                  @if (!adminOrderResourcesLoading() && adminCustomers().length === 0) { <p class="field-hint">No hay clientes activos para asignar el pedido.</p> }
+                } @else if (selectedAdminOrder(); as order) {
+                  <div class="admin-order-customer"><small>Cliente</small><strong>{{ order.customerName }}</strong></div>
+                }
+                <label class="admin-order-checkbox"><input type="checkbox" [checked]="adminOrderRandom()" (change)="setAdminOrderRandom($event)"><span>Pedido aleatorio</span></label>
+                <label>Envío (COP)<input type="number" min="0" step="100" [value]="adminOrderShipping() ?? ''" (input)="setAdminOrderShipping($event)" required></label>
+                @if (adminOrderRandom() && editingAdminOrderId() === null) { <p class="field-hint">El backend escogerá cuatro variantes diferentes con stock disponible.</p> }
+                @if (!adminOrderRandom() || editingAdminOrderId() !== null) {
+                  <div class="admin-order-items-heading"><strong>Productos del pedido</strong><button class="text-button" type="button" (click)="addAdminOrderItem()" [disabled]="adminOrderResourcesLoading() || orderVariantOptions().length === 0">＋ Agregar ítem</button></div>
+                  @if (adminOrderResourcesLoading()) { <p class="field-hint">Cargando variantes…</p> }
+                  @for (item of adminOrderItems(); track $index) {
+                    <div class="admin-order-item-row">
+                      <label>Variante<select [value]="item.variantId ?? ''" (change)="setAdminOrderItemVariant($index, $event)" required><option value="">Selecciona una variante</option>@for (variant of orderVariantOptions(); track variant.id) { <option [value]="variant.id" [disabled]="(variant.stock ?? 0) < 1 && !isCurrentAdminOrderVariant(variant.id)">{{ variant.productName }} · {{ variant.sku }} · {{ variant.stock ?? 0 }} disponibles</option> }</select></label>
+                      <label>Cantidad<input type="number" min="1" step="1" [value]="item.quantity" (input)="setAdminOrderItemQuantity($index, $event)" required></label>
+                      <button class="remove-item admin-order-remove" type="button" (click)="removeAdminOrderItem($index)" [disabled]="adminOrderItems().length <= 1" aria-label="Quitar ítem">×</button>
+                    </div>
+                  }
+                  @if (!adminOrderResourcesLoading() && orderVariantOptions().length === 0) { <p class="field-hint">No hay variantes disponibles para agregar.</p> }
+                }
+                <button class="button primary full" type="submit" [disabled]="adminOrderSaving() || adminOrderResourcesLoading() || (editingAdminOrderId() === null && adminCustomers().length === 0)">{{ adminOrderSaving() ? 'Guardando…' : editingAdminOrderId() === null ? 'Crear pedido' : 'Guardar cambios' }}</button>
+              </form>
+
+              <div class="panel table-panel admin-order-list-panel">
+                <div class="panel-title"><h2>Todos los pedidos</h2><span class="count-pill">{{ adminOrders().length }}</span></div>
+                <div class="admin-order-filters">
+                  <label>Estado<select [value]="adminOrderStatusFilter()" (change)="setAdminOrderStatusFilter($event)"><option value="">Todos</option><option value="PENDING">Pendiente</option><option value="COMPLETED">Completado</option><option value="CANCELLED">Cancelado</option></select></label>
+                  <label>Cliente<select [value]="adminOrderUserFilter() ?? ''" (change)="setAdminOrderUserFilter($event)"><option value="">Todos</option>@for (customer of users(); track customer.id) { @if (customer.role === 'CUSTOMER') { <option [value]="customer.id">{{ customer.firstName }} {{ customer.lastName }}</option> } }</select></label>
+                </div>
+                @if (adminOrderListLoading()) { <div class="loading-line">Cargando pedidos…</div> }
+                @else if (adminOrders().length === 0) { <div class="empty-small">No hay pedidos que coincidan con los filtros.</div> }
+                @else { <div class="table-wrap"><table><thead><tr><th>Pedido</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total final</th></tr></thead><tbody>
+                  @for (order of adminOrders(); track order.id) { <tr class="admin-order-row" [class.selected-row]="selectedAdminOrder()?.id === order.id" (click)="selectAdminOrder(order.id)"><td><button class="text-button" type="button" (click)="$event.stopPropagation(); selectAdminOrder(order.id)">{{ order.orderNumber }}</button><small>{{ order.randomOrder ? 'Aleatorio' : 'Normal' }}</small></td><td>{{ order.customerName }}</td><td>{{ order.createDate | date:'dd/MM/yyyy HH:mm' }}</td><td><span class="status-pill" [class.inactive]="order.status === 'CANCELLED'">{{ orderStatusLabel(order.status) }}</span></td><td>{{ order.finalAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</td></tr> }
+                </tbody></table></div> }
+              </div>
+            </div>
+
+            @if (adminOrderDetailLoading()) { <div class="panel loading-line">Cargando detalle del pedido…</div> }
+            @if (selectedAdminOrder(); as order) {
+              <section class="panel admin-order-detail">
+                <div class="panel-title"><div><p class="eyebrow">DETALLE DEL PEDIDO</p><h2>{{ order.orderNumber }}</h2><small>{{ order.customerName }} · {{ order.createDate | date:'dd/MM/yyyy HH:mm' }}</small></div><span class="status-pill" [class.inactive]="order.status === 'CANCELLED'">{{ orderStatusLabel(order.status) }}</span></div>
+                <div class="table-wrap order-items-table"><table><thead><tr><th>Producto</th><th>SKU</th><th>Cantidad</th><th>Precio unitario</th><th>Total</th></tr></thead><tbody>@for (item of order.items; track item.id) { <tr><td>{{ item.productName }}</td><td>{{ item.sku }}</td><td>{{ item.quantity }}</td><td>{{ item.unitPriceAtPurchase | currency:'COP':'symbol-narrow':'1.0-0' }}</td><td>{{ item.lineTotal | currency:'COP':'symbol-narrow':'1.0-0' }}</td></tr> }</tbody></table></div>
+                <div class="admin-order-detail-bottom"><div class="order-totals"><div><span>Subtotal</span><strong>{{ order.subtotal | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div><span>Envío</span><strong>{{ order.shippingCost | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div><span>Descuento ({{ order.discountPercentage }}%)</span><strong>−{{ order.discountAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div><div class="order-final-total"><span>Total final</span><strong>{{ order.finalAmount | currency:'COP':'symbol-narrow':'1.0-0' }}</strong></div></div>
+                  @if (order.status === 'PENDING') { <div class="admin-order-actions"><button class="button secondary" type="button" (click)="startEditingAdminOrder()" [disabled]="adminOrderSaving()">Editar pedido</button><button class="button primary" type="button" (click)="completeAdminOrder(order.id)" [disabled]="adminOrderSaving()">Marcar completado</button><button class="button danger-button" type="button" (click)="cancelAdminOrder(order)" [disabled]="adminOrderSaving()">Cancelar pedido</button><small>Cancelar conserva el historial y devuelve el stock al inventario.</small></div> }
+                </div>
+              </section>
             }
           </section>
         }
@@ -231,6 +312,73 @@
           <section class="admin-page"><div class="section-heading admin-heading"><div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Inventario</h1><p class="muted">Consulta las existencias actuales por variante.</p></div><button class="button secondary" (click)="loadInventory()">↻ Actualizar</button></div>
             <div class="notice info">Por ahora el backend permite consultar existencias y definir stock inicial al crear producto o variante. La operación para ajustar stock todavía no está disponible.</div>
             <div class="panel table-panel inventory-table"><div class="panel-title"><h2>Existencias</h2><span class="count-pill">{{ inventoryRows().length }} variantes</span></div>@if (loading()) { <div class="loading-line">Consultando inventario…</div> } @else if (inventoryRows().length === 0) { <div class="empty-small">No hay existencias para mostrar.</div> } @else { <div class="table-wrap"><table><thead><tr><th>Producto</th><th>SKU</th><th>Tipo / color / talla</th><th>Stock disponible</th></tr></thead><tbody>@for (row of inventoryRows(); track row.sku) { <tr><td><strong>{{ row.productName }}</strong></td><td><span class="code-chip">{{ row.sku }}</span></td><td>{{ row.type || '—' }} · {{ row.color || '—' }} · {{ row.size || '—' }}</td><td><span class="stock-number" [class.low-stock]="row.stock < 3">{{ row.stock }}</span></td></tr> }</tbody></table></div> }</div>
+          </section>
+        }
+
+        @if (activeSection() === 'audit') {
+          <section class="admin-page">
+            <div class="section-heading admin-heading">
+              <div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Auditoría</h1><p class="muted">Acciones exitosas recientes y el usuario que las realizó.</p></div>
+              <button class="button secondary" (click)="loadAuditLogs()">↻ Actualizar</button>
+            </div>
+            <div class="panel table-panel">
+              <div class="panel-title"><h2>Historial de acciones</h2><span class="count-pill">{{ auditLogs().length }} eventos</span></div>
+              @if (loading()) { <div class="loading-line">Consultando auditoría…</div> }
+              @else if (auditLogs().length === 0) { <div class="empty-small">Todavía no hay acciones registradas.</div> }
+              @else {
+                <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Entidad</th><th>Detalles</th></tr></thead><tbody>
+                  @for (entry of auditLogs(); track entry.id) {
+                    <tr>
+                      <td>{{ entry.createdAt | date:'dd/MM/y, HH:mm:ss' }}</td>
+                      <td><strong>{{ entry.userName || 'Usuario eliminado' }}</strong><small>{{ entry.userEmail || '—' }}</small></td>
+                      <td><span class="code-chip">{{ entry.action }}</span></td>
+                      <td>{{ entry.entityName }} #{{ entry.entityId }}</td>
+                      <td><pre class="audit-json">{{ entry.details | json }}</pre></td>
+                    </tr>
+                  }
+                </tbody></table></div>
+              }
+            </div>
+          </section>
+        }
+
+        @if (activeSection() === 'reports') {
+          <section class="admin-page">
+            <div class="section-heading admin-heading">
+              <div><p class="eyebrow">ADMINISTRACIÓN</p><h1>Reportes</h1><p class="muted">Resumen del inventario y la actividad de ventas y clientes.</p></div>
+              <button class="button secondary" (click)="loadReports()" [disabled]="reportsLoading()">{{ reportsLoading() ? 'Generando…' : reportsGenerated() ? '↻ Actualizar reportes' : 'Generar reportes' }}</button>
+            </div>
+            @if (reportsLoading()) {
+              <div class="panel loading-line">Generando los tres reportes…</div>
+            } @else if (!reportsGenerated()) {
+              <div class="panel empty-state report-prompt"><div class="empty-icon">▥</div><h3>Listos para consultar</h3><p>Genera los reportes para consultar los productos activos, los más vendidos y los clientes frecuentes.</p></div>
+            } @else {
+              <div class="report-grid">
+                <section class="panel report-card">
+                  <div class="panel-title"><div><h2>Productos activos</h2><small>Productos con stock disponible</small></div><span class="count-pill">{{ activeProductsReport().length }}</span></div>
+                  @if (activeProductsReport().length === 0) { <div class="empty-small">No hay productos con stock disponible.</div> }
+                  @else { <div class="table-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock</th></tr></thead><tbody>
+                    @for (item of activeProductsReport(); track item.productId) { <tr><td><strong>{{ item.productName }}</strong><small>{{ item.brand || 'Sin marca' }}</small></td><td>{{ item.categoryName }}</td><td>{{ item.price | currency:'COP':'symbol-narrow':'1.0-0' }}</td><td><span class="stock-number">{{ item.totalStock }}</span></td></tr> }
+                  </tbody></table></div> }
+                </section>
+
+                <section class="panel report-card">
+                  <div class="panel-title"><div><h2>Productos más vendidos</h2><small>Top 5 en órdenes completadas</small></div><span class="count-pill">{{ topSellingProductsReport().length }}</span></div>
+                  @if (topSellingProductsReport().length === 0) { <div class="empty-small">Aún no hay ventas en órdenes completadas.</div> }
+                  @else { <div class="table-wrap"><table><thead><tr><th>Producto</th><th>Unidades</th><th>Ingresos</th></tr></thead><tbody>
+                    @for (item of topSellingProductsReport(); track item.productId) { <tr><td><strong>{{ item.productName }}</strong><small>{{ item.brand || 'Sin marca' }}</small></td><td>{{ item.unitsSold }}</td><td>{{ item.salesRevenue | currency:'COP':'symbol-narrow':'1.0-0' }}</td></tr> }
+                  </tbody></table></div> }
+                </section>
+
+                <section class="panel report-card">
+                  <div class="panel-title"><div><h2>Clientes frecuentes</h2><small>5 o más órdenes completadas en los últimos 3 meses</small></div><span class="count-pill">{{ frequentCustomersReport().length }}</span></div>
+                  @if (frequentCustomersReport().length === 0) { <div class="empty-small">No hay clientes que cumplan el criterio en este período.</div> }
+                  @else { <div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Correo</th><th>Órdenes completadas</th></tr></thead><tbody>
+                    @for (item of frequentCustomersReport(); track item.userId) { <tr><td><strong>{{ item.fullName }}</strong></td><td>{{ item.email }}</td><td><span class="stock-number">{{ item.completedOrdersInLastThreeMonths }}</span></td></tr> }
+                  </tbody></table></div> }
+                </section>
+              </div>
+            }
           </section>
         }
         <footer class="page-footer">Tienda <span>·</span> Servicio de comercio electrónico</footer>

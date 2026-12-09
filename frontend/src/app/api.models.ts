@@ -151,6 +151,14 @@ export interface CreateOrderRequest {
   items?: CreateOrderItemRequest[];
 }
 
+export type OrderStatus = 'PENDING' | 'COMPLETED' | 'CANCELLED';
+
+export interface UpdateOrderRequest {
+  randomOrder: boolean;
+  shippingCost: number;
+  items: CreateOrderItemRequest[];
+}
+
 export interface OrderItemResponse {
   id: number;
   variantId: number;
@@ -187,6 +195,43 @@ export interface OrderDiscountResponse {
   randomOrderDiscount: boolean;
   additionalDiscount: boolean;
   createdAt: string;
+}
+
+export interface AuditLogResponse {
+  id: number;
+  userId: number | null;
+  userName: string | null;
+  userEmail: string | null;
+  action: string;
+  entityName: string;
+  entityId: number;
+  createdAt: string;
+  details: Record<string, unknown> | null;
+}
+
+export interface ActiveProductReportResponse {
+  productId: number;
+  productName: string;
+  brand: string | null;
+  price: number;
+  categoryId: number;
+  categoryName: string;
+  totalStock: number;
+}
+
+export interface TopSellingProductReportResponse {
+  productId: number;
+  productName: string;
+  brand: string | null;
+  unitsSold: number;
+  salesRevenue: number;
+}
+
+export interface FrequentCustomerReportResponse {
+  userId: number;
+  fullName: string;
+  email: string;
+  completedOrdersInLastThreeMonths: number;
 }
 
 export interface CartItem {

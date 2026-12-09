@@ -1,6 +1,6 @@
 # Prueba técnica — Servicio de e-commerce
 
-Backend para la prueba técnica de desarrollo. El proyecto se está construyendo paso a paso con Spring Boot y MySQL; el frontend Angular y la auditoría todavía están pendientes.
+Aplicación para la prueba técnica de desarrollo con backend Spring Boot, MySQL y una interfaz inicial en Angular. El desarrollo se ha realizado paso a paso, documentando las decisiones de diseño.
 
 ## Estado actual
 
@@ -14,8 +14,8 @@ Backend para la prueba técnica de desarrollo. El proyecto se está construyendo
 | Pedidos, ítems y descuentos | CRUD de órdenes implementado; ítems y descuento se gestionan dentro del pedido |
 | Usuarios, clientes y empleados | CRUD implementado; contraseñas BCrypt e inicio de sesión conectado a MySQL |
 | Reportes | Endpoints implementados para productos activos, productos más vendidos y clientes frecuentes |
-| Auditoría | Modelo de datos definido; lógica y endpoints pendientes |
-| Angular | Pendiente |
+| Auditoría | Registro automático de acciones y consulta restringida a empleados; vista de historial en Angular |
+| Angular | Interfaz inicial implementada para inicio de sesión, catálogo, pedidos, administración, reportes y auditoría |
 | CI | GitHub Actions configurado para compilar y ejecutar `clean verify` en push y pull request |
 | CD, Docker y SonarQube | Considerados para etapas posteriores; aún no configurados |
 | Pruebas automatizadas | 67 pruebas unitarias de catálogo, órdenes, usuarios, login, reportes y hash de contraseñas pasan; el test de contexto aún no se ha ejecutado |
@@ -26,7 +26,7 @@ La compilación Maven del backend y de las fuentes de prueba terminó correctame
 
 La prueba pide un servicio de e-commerce con backend Spring Boot y frontend con Node.js y TypeScript. El alcance identificado incluye gestión de productos, inventarios y órdenes, búsqueda de productos, consulta de productos activos, reportes de los cinco productos más vendidos y clientes frecuentes, y registro de auditoría. Los tres reportes ya están disponibles como endpoints REST.
 
-La implementación se está organizando en módulos. Ya están implementados el catálogo, sus variantes, el inventario asociado, las categorías, los usuarios y la gestión transaccional de órdenes con sus descuentos.
+La implementación se está organizando en módulos. Ya están implementados el catálogo, sus variantes, el inventario asociado, las categorías, los usuarios, la gestión transaccional de órdenes con sus descuentos y la auditoría de operaciones exitosas.
 
 ## Tecnologías
 
@@ -151,6 +151,7 @@ Todos los endpoints están bajo `/api`. El login es público; las demás rutas r
 | `POST` | `/api/auth/login` | Inicia sesión con correo o número de identificación y devuelve el perfil sin datos sensibles |
 | `GET` | `/api/auth/me` | Devuelve el perfil del usuario autenticado |
 | `POST` | `/api/auth/logout` | Cierra la sesión y elimina la cookie de sesión |
+| `GET` | `/api/audit-logs` | Consulta el historial de auditoría; admite filtros opcionales `userId`, `action`, `entityName`, `startDate` y `endDate` |
 | `GET` | `/api/reports/active-products` | Lista productos con stock en al menos una variante, incluyendo el stock agregado |
 | `GET` | `/api/reports/top-selling-products` | Devuelve hasta cinco productos ordenados por unidades vendidas en órdenes completadas |
 | `GET` | `/api/reports/frequent-customers` | Devuelve hasta cinco clientes con cinco o más órdenes completadas en los últimos tres meses |
@@ -159,6 +160,7 @@ Todos los endpoints están bajo `/api`. El login es público; las demás rutas r
 
 - `CUSTOMER`: puede consultar productos y variantes; crear órdenes para su propio usuario y consultar únicamente sus órdenes. El backend valida que el `userId` enviado al crear una orden coincida con la cuenta autenticada. No puede editar, completar ni cancelar órdenes.
 - `EMPLOYEE`: puede consultar y administrar usuarios, productos, variantes y órdenes; también puede consultar categorías y reportes. Las rutas `/api/discounts/**` están reservadas para este rol.
+- La consulta de auditoría (`GET /api/audit-logs`) es exclusiva para empleados. El backend registra inicios de sesión exitosos y operaciones exitosas de creación, actualización y eliminación en usuarios, categorías, productos, variantes y órdenes. Cada evento guarda el usuario, la acción, la entidad, su ID, la fecha y datos técnicos de la petición; no almacena cuerpos de petición ni contraseñas.
 - El login está disponible sin autenticación; `/api/auth/me` y el resto de rutas protegidas requieren una cuenta activa.
 
 Los descuentos actuales no tienen un CRUD independiente: `order_discount` guarda el resultado calculado por las reglas de negocio para cada orden. La ruta de descuentos está protegida para empleados si se añade un módulo independiente después.
@@ -290,10 +292,9 @@ La respuesta no contiene el hash de contraseña. En Postman conserva la cookie d
 ## Siguientes etapas sugeridas
 
 1. Definir la baja lógica/archivado del producto y completar las operaciones de inventario, incluida la consulta y actualización de existencias.
-2. Desarrollar la auditoría exigida por la prueba.
-3. Probar manualmente la matriz de permisos y revisar CSRF antes de exponer la aplicación.
-4. Conectar los reportes al frontend e implementar ajuste de inventario cuando exista ese endpoint en el backend.
-5. Ampliar las pruebas de integración contra MySQL y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
+2. Probar manualmente la matriz de permisos y revisar CSRF antes de exponer la aplicación.
+3. Implementar el ajuste de inventario cuando exista ese endpoint en el backend y conectar otras funciones pendientes.
+4. Ampliar las pruebas de integración contra MySQL y agregar análisis estático con SonarQube; si aporta al despliegue, incorporar Docker y CD.
 
 ### Ventana semanal de descuentos
 
@@ -305,7 +306,7 @@ El workflow `.github/workflows/ci.yml` corre en cada push y en los pull requests
 
 ## Frontend Angular
 
-Se agregó una interfaz inicial en `frontend/`, creada con Angular 22 y TypeScript 6. Incluye inicio de sesión por correo o identificación, catálogo con imágenes asociadas por prefijo del nombre, variantes agregables al pedido, creación de órdenes, consulta del perfil de sesión e historial con detalle de órdenes propias. La navegación de clientes muestra tienda, perfil e historial; los empleados también tienen las secciones de usuarios, productos, inventario, variantes y categorías. El backend sigue aplicando los permisos de cada operación.
+Se agregó una interfaz inicial en `frontend/`, creada con Angular 22 y TypeScript 6. Incluye inicio de sesión por correo o identificación, catálogo con imágenes asociadas por prefijo del nombre, variantes agregables al pedido, creación de órdenes, consulta del perfil de sesión e historial con detalle de órdenes propias. La navegación de clientes muestra tienda, perfil e historial; los empleados también pueden administrar todos los pedidos y tienen las secciones de usuarios, productos, inventario, variantes, categorías, reportes y auditoría. El backend sigue aplicando los permisos de cada operación.
 
 El inicio de sesión conserva la sesión HTTP (`JSESSIONID`). El proxy de desarrollo de Angular reenvía `/api` al backend `http://localhost:8080`, por lo que no hace falta configurar CORS para ejecutar ambos localmente. La tienda crea órdenes normales con las variantes elegidas y órdenes aleatorias de cuatro variantes distintas con stock. Muestra el horario promocional de miércoles y jueves, de 17:00 a antes de 20:00 hora de Colombia; el backend calcula el 10% para pedido normal, el 50% para aleatorio y el total final. El inventario permite consultar existencias por variante y definir stock inicial al crear producto o variante; todavía no se puede ajustar stock desde la interfaz porque el backend no expone esa operación.
 

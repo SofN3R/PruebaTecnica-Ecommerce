@@ -4,11 +4,15 @@ import { Observable } from 'rxjs';
 import {
   CategoryRequest,
   CategoryResponse,
+  AuditLogResponse,
+  ActiveProductReportResponse,
   CreateOrderRequest,
   OrderResponse,
   CreateProductRequest,
   CreateUserRequest,
   CreateVariantRequest,
+  OrderStatus,
+  UpdateOrderRequest,
   LoginRequest,
   LoginResponse,
   ProductRequest,
@@ -17,6 +21,8 @@ import {
   UserResponse,
   VariantRequest,
   VariantResponse,
+  TopSellingProductReportResponse,
+  FrequentCustomerReportResponse,
 } from './api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -54,14 +60,27 @@ export class ApiService {
     return this.http.post<OrderResponse>(`${this.baseUrl}/orders`, request);
   }
 
-  orders(userId: number, status?: string): Observable<OrderResponse[]> {
-    let params = new HttpParams().set('userId', userId);
+  orders(userId?: number, status?: string): Observable<OrderResponse[]> {
+    let params = new HttpParams();
+    if (userId !== undefined) params = params.set('userId', userId);
     if (status) params = params.set('status', status);
     return this.http.get<OrderResponse[]>(`${this.baseUrl}/orders`, { params });
   }
 
   order(id: number): Observable<OrderResponse> {
     return this.http.get<OrderResponse>(`${this.baseUrl}/orders/${id}`);
+  }
+
+  updateOrder(id: number, request: UpdateOrderRequest): Observable<OrderResponse> {
+    return this.http.put<OrderResponse>(`${this.baseUrl}/orders/${id}`, request);
+  }
+
+  updateOrderStatus(id: number, status: OrderStatus): Observable<OrderResponse> {
+    return this.http.put<OrderResponse>(`${this.baseUrl}/orders/${id}/status`, { status });
+  }
+
+  cancelOrder(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/orders/${id}`);
   }
 
   createProduct(request: CreateProductRequest): Observable<ProductResponse> {
@@ -113,6 +132,22 @@ export class ApiService {
 
   users(): Observable<UserResponse[]> {
     return this.http.get<UserResponse[]>(`${this.baseUrl}/users`);
+  }
+
+  auditLogs(): Observable<AuditLogResponse[]> {
+    return this.http.get<AuditLogResponse[]>(`${this.baseUrl}/audit-logs`);
+  }
+
+  activeProductsReport(): Observable<ActiveProductReportResponse[]> {
+    return this.http.get<ActiveProductReportResponse[]>(`${this.baseUrl}/reports/active-products`);
+  }
+
+  topSellingProductsReport(): Observable<TopSellingProductReportResponse[]> {
+    return this.http.get<TopSellingProductReportResponse[]>(`${this.baseUrl}/reports/top-selling-products`);
+  }
+
+  frequentCustomersReport(): Observable<FrequentCustomerReportResponse[]> {
+    return this.http.get<FrequentCustomerReportResponse[]>(`${this.baseUrl}/reports/frequent-customers`);
   }
 
   createUser(request: CreateUserRequest): Observable<UserResponse> {
